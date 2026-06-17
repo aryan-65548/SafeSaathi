@@ -1,6 +1,7 @@
 from geoalchemy2 import Geometry
 from sqlalchemy.orm import declarative_base
-from sqlalchemy import Column, Integer, Float, String
+from sqlalchemy import Column, Integer, Float, String, DateTime
+from datetime import datetime
 
 Base = declarative_base()
 
@@ -13,3 +14,14 @@ class RoadSegment(Base):
     length_m = Column(Float, nullable=False)
     highway_type = Column(String, nullable=True)
     base_risk = Column(Float, nullable=False, default=0.0)
+    h3_res7 = Column(String, nullable=True, index=True)
+    h3_res8 = Column(String, nullable=True, index=True)
+
+
+class RiskCell(Base):
+    __tablename__ = "risk_cells"
+
+    h3_index = Column(String, primary_key=True)
+    resolution = Column(Integer, nullable=False)
+    risk_score = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
