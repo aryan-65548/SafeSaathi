@@ -1,18 +1,21 @@
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import networkx as nx
 import osmnx as ox
 import redis
-from fastapi import FastAPI
+from fastapi import FastAPI, Query, HTTPException
 from sqlalchemy import create_engine, text
 
 from app.config import settings
 from app.graph_loader import load_surat_graph
+from app.heatmap import get_heatmap_geojson
 from app.risk_lookup import attach_risk_to_graph, load_risk_lookup
 from app.routing import make_weight_fn, path_geometry, path_totals
 from app.schemas import RouteRequest, RouteResponse, RouteVariant
 
 graph_state = {}
+engine = create_engine(settings.database_url)
 
 ROUTE_PRESETS = {
     "fastest": (1.0, 0.0),
@@ -43,7 +46,6 @@ def healthz():
 
 @app.get("/healthz/db")
 def healthz_db():
-    engine = create_engine(settings.database_url)
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
     return {"status": "ok", "dependency": "postgres"}
@@ -75,3 +77,14 @@ def get_route(req: RouteRequest):
         ))
 
     return RouteResponse(variants=variants)
+
+
+@app.get("/heatmap")
+def get_heatmap(
+    min_lat: float = Query(..., ge=-90, le=90),
+    min_lon: float = Query(..., ge=-180, le=180),
+    max_lat: float = Query(..., ge=-90, le=90),
+    max_lon: float = Query(..., ge=-180, le=180),
+    resolution: int = Query(8, ge=7, le=8),
+):
+    return get_heatmap_geojson(engine, min_lat, min_lon, max_lat, max_lon, resolution)
