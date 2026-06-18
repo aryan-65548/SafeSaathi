@@ -1,9 +1,10 @@
+from datetime import datetime
 from geoalchemy2 import Geometry
 from sqlalchemy.orm import declarative_base
 from sqlalchemy import Column, Integer, Float, String, DateTime
-from datetime import datetime
 
 Base = declarative_base()
+
 
 class RoadSegment(Base):
     __tablename__ = "road_segments"
@@ -25,3 +26,14 @@ class RiskCell(Base):
     resolution = Column(Integer, nullable=False)
     risk_score = Column(Float, nullable=False, default=0.0)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class HistoricalIncident(Base):
+    __tablename__ = "historical_incidents"
+
+    id = Column(Integer, primary_key=True)
+    lat = Column(Float, nullable=False)
+    lon = Column(Float, nullable=False)
+    occurred_at = Column(DateTime, nullable=False)
+    category = Column(String, nullable=True)
+    severity_weight = Column(Float, nullable=False, default=1.0)
