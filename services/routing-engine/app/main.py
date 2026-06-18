@@ -1,13 +1,45 @@
-from fastapi import FastAPI
-from app.config import settings
+from contextlib import asynccontextmanager
+
+import networkx as nx
+import osmnx as ox
 import redis
+from fastapi import FastAPI
 from sqlalchemy import create_engine, text
 
-app = FastAPI(title="SafeSaathi Routing Engine")
+from app.config import settings
+from app.graph_loader import load_surat_graph
+from app.risk_lookup import attach_risk_to_graph, load_risk_lookup
+from app.routing import make_weight_fn, path_geometry, path_totals
+from app.schemas import RouteRequest, RouteResponse, RouteVariant
+
+graph_state = {}
+
+ROUTE_PRESETS = {
+    "fastest": (1.0, 0.0),
+    "balanced": (1.0, 50.0),
+    "safest": (1.0, 500.0),
+}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    print("Loading road graph and risk scores into memory...")
+    G = load_surat_graph()
+    risk_lookup = load_risk_lookup()
+    attach_risk_to_graph(G, risk_lookup)
+    graph_state["G"] = G
+    print("Graph ready.")
+    yield
+    graph_state.clear()
+
+
+app = FastAPI(title="SafeSaathi Routing Engine", lifespan=lifespan)
+
 
 @app.get("/healthz")
 def healthz():
     return {"status": "ok", "service": "routing-engine"}
+
 
 @app.get("/healthz/db")
 def healthz_db():
@@ -16,8 +48,30 @@ def healthz_db():
         conn.execute(text("SELECT 1"))
     return {"status": "ok", "dependency": "postgres"}
 
+
 @app.get("/healthz/redis")
 def healthz_redis():
     r = redis.from_url(settings.redis_url)
     r.ping()
     return {"status": "ok", "dependency": "redis"}
+
+
+@app.post("/route", response_model=RouteResponse)
+def get_route(req: RouteRequest):
+    G = graph_state["G"]
+    orig_node = ox.distance.nearest_nodes(G, X=req.origin_lon, Y=req.origin_lat)
+    dest_node = ox.distance.nearest_nodes(G, X=req.dest_lon, Y=req.dest_lat)
+
+    variants = []
+    for label, (alpha, beta) in ROUTE_PRESETS.items():
+        weight_fn = make_weight_fn(alpha, beta)
+        path = nx.shortest_path(G, orig_node, dest_node, weight=weight_fn)
+        distance_m, risk_score = path_totals(G, path)
+        variants.append(RouteVariant(
+            label=label,
+            distance_m=distance_m,
+            risk_score=risk_score,
+            path=path_geometry(G, path),
+        ))
+
+    return RouteResponse(variants=variants)

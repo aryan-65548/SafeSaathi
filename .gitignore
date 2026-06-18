@@ -13,4 +13,4 @@ __pycache__/
 *.log
 
 # OS
-.DS_Store
+.DS_Storedata/
