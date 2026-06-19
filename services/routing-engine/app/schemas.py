@@ -1,4 +1,4 @@
-from typing import List, Tuple
+from typing import List, Tuple, Optional
 from pydantic import BaseModel
 
 
@@ -9,11 +9,23 @@ class RouteRequest(BaseModel):
     dest_lon: float
 
 
+class RouteStep(BaseModel):
+    street: str
+    distance_m: int
+    risk: float
+    risk_label: str
+    lat: float
+    lon: float
+
+
 class RouteVariant(BaseModel):
     label: str
     distance_m: float
+    eta_minutes: float
     risk_score: float
+    safety_pct: float
     path: List[Tuple[float, float]]
+    steps: List[RouteStep]
 
 
 class RouteResponse(BaseModel):
