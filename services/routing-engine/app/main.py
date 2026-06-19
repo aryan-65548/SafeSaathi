@@ -4,7 +4,8 @@ from typing import Literal
 import networkx as nx
 import osmnx as ox
 import redis
-from fastapi import FastAPI, Query, HTTPException
+from fastapi import FastAPI, Query, HTTPException, Depends
+from app.token_verify import get_current_user
 from sqlalchemy import create_engine, text
 import httpx
 from app.routing import make_weight_fn, path_geometry, path_stats, build_steps
@@ -118,3 +119,7 @@ async def geocode(q: str = Query(..., min_length=2)):
         {"name": r["display_name"].split(",")[0], "lat": float(r["lat"]), "lon": float(r["lon"])}
         for r in results
     ]
+
+@app.get("/me")
+def get_me(user: dict = Depends(get_current_user)):
+    return {"user_id": user["user_id"], "role": user["role"]}
