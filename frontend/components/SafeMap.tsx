@@ -16,9 +16,15 @@ const ROUTE_COLORS: Record<string, string> = {
 };
 
 const ROUTE_LABELS: Record<string, string> = {
-  fastest: " Fastest",
-  balanced: " Balanced",
-  safest: " Safest",
+  fastest: "⚡ Fastest",
+  balanced: "⚖️ Balanced",
+  safest: "🛡️ Safest",
+};
+
+const BUCKET_LABELS: Record<string, string> = {
+  day: "☀️ Day",
+  evening: "🌆 Evening",
+  night: "🌙 Night",
 };
 
 function riskColor(score: number) {
@@ -90,12 +96,13 @@ export default function SafeMap() {
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [showSteps, setShowSteps] = useState(false);
   const [liveUpdate, setLiveUpdate] = useState(false);
+  const [timeBucket, setTimeBucket] = useState<string>("day");
 
-  // Initial heatmap load
+  // Heatmap load — refetches whenever the selected time bucket changes
   useEffect(() => {
-    fetch(`${API}/heatmap?min_lat=21.10&min_lon=72.75&max_lat=21.25&max_lon=72.90&resolution=8`)
+    fetch(`${API}/heatmap?min_lat=21.10&min_lon=72.75&max_lat=21.25&max_lon=72.90&resolution=8&time_bucket=${timeBucket}`)
       .then(r => r.json()).then(setHeatmap);
-  }, []);
+  }, [timeBucket]);
 
   // Live heatmap updates via WebSocket
   useEffect(() => {
@@ -136,6 +143,7 @@ export default function SafeMap() {
       body: JSON.stringify({
         origin_lat: origin.lat, origin_lon: origin.lon,
         dest_lat: dest.lat, dest_lon: dest.lon,
+        time_bucket: timeBucket,
       }),
     });
     const data = await res.json();
@@ -155,12 +163,27 @@ export default function SafeMap() {
       {/* Left panel */}
       <div className="w-80 flex flex-col gap-3 p-4 z-10 bg-gray-900 shadow-xl overflow-y-auto">
         <div className="flex items-center justify-between">
-          <div className="text-xl font-bold text-white"> SafeSaathi</div>
+          <div className="text-xl font-bold text-white">🛡️ SafeSaathi</div>
           {liveUpdate && (
             <span className="text-xs text-green-400 animate-pulse">● live update</span>
           )}
         </div>
         <div className="text-xs text-gray-400">Risk-aware navigation for Surat</div>
+
+        {/* Time bucket selector */}
+        <div className="flex gap-1">
+          {["day", "evening", "night"].map(b => (
+            <button
+              key={b}
+              onClick={() => setTimeBucket(b)}
+              className={`flex-1 text-xs rounded py-1.5 transition-colors ${
+                timeBucket === b ? "bg-blue-600 text-white" : "bg-gray-800 text-gray-400 hover:bg-gray-700"
+              }`}
+            >
+              {BUCKET_LABELS[b]}
+            </button>
+          ))}
+        </div>
 
         <SearchBox
           label="From — e.g. Adajan"
@@ -202,8 +225,8 @@ export default function SafeMap() {
               )}
             </div>
             <div className="flex gap-4 mt-1 text-sm text-gray-300">
-              <span> {r.eta_minutes} min</span>
-              <span> {(r.distance_m / 1000).toFixed(1)} km</span>
+              <span>🕐 {r.eta_minutes} min</span>
+              <span>📍 {(r.distance_m / 1000).toFixed(1)} km</span>
             </div>
             <div className="mt-1 text-xs text-gray-400">
               Safety score: <span className={r.safety_pct > 60 ? "text-green-400" : r.safety_pct > 30 ? "text-yellow-400" : "text-red-400"}>

@@ -15,19 +15,15 @@ from app.config import settings
 from app.graph_loader import load_surat_graph
 from app.heatmap import get_heatmap_geojson
 from app.risk_lookup import attach_risk_to_graph, load_risk_lookup
-from app.routing import make_weight_fn, path_geometry, path_stats, build_steps
+from app.routing import (
+    path_geometry, path_stats, build_steps, k_diverse_routes, build_simple_graph, safest_single_route, calibrate_risk_ceiling,
+)
 from app.schemas import RouteRequest, RouteResponse, RouteVariant, IncidentReport
 from app.time_buckets import TIME_BUCKETS, current_bucket
 from app.token_verify import get_current_user
 
 graph_state = {}
 engine = create_engine(settings.database_url)
-
-ROUTE_PRESETS = {
-    "fastest": (1.0, 0.0),
-    "balanced": (1.0, 50.0),
-    "safest": (1.0, 500.0),
-}
 
 
 @asynccontextmanager
@@ -37,9 +33,12 @@ async def lifespan(app: FastAPI):
     risk_lookup = load_risk_lookup()
     attach_risk_to_graph(G, risk_lookup)
     graph_state["G"] = G
+    print("Building simplified graph for k-shortest-paths search...")
+    graph_state["G_simple"] = build_simple_graph(G)
+    print("Calibrating absolute safety-score reference ceilings...")
+    graph_state["risk_ceiling"] = calibrate_risk_ceiling(G, graph_state["G_simple"], TIME_BUCKETS)
+    print(f"Risk ceilings: {graph_state['risk_ceiling']}")
     print("Graph ready.")
-    yield
-    graph_state.clear()
 
 
 app = FastAPI(title="SafeSaathi Routing Engine", lifespan=lifespan)
@@ -79,6 +78,7 @@ def get_me(user: dict = Depends(get_current_user)):
 @app.post("/route", response_model=RouteResponse)
 def get_route(req: RouteRequest):
     G = graph_state["G"]
+    G_simple = graph_state["G_simple"]
     bucket = req.time_bucket or current_bucket()
     if bucket not in TIME_BUCKETS:
         raise HTTPException(400, f"time_bucket must be one of {TIME_BUCKETS}")
@@ -86,30 +86,43 @@ def get_route(req: RouteRequest):
     orig_node = ox.distance.nearest_nodes(G, X=req.origin_lon, Y=req.origin_lat)
     dest_node = ox.distance.nearest_nodes(G, X=req.dest_lon, Y=req.dest_lat)
 
-    raw_variants = []
-    for label, (alpha, beta) in ROUTE_PRESETS.items():
-        weight_fn = make_weight_fn(alpha, beta, bucket)
-        path = nx.shortest_path(G, orig_node, dest_node, weight=weight_fn)
-        distance_m, risk_score, time_s = path_stats(G, path, bucket)
-        steps = build_steps(G, path, bucket)
-        raw_variants.append({
-            "label": label, "distance_m": distance_m, "eta_minutes": time_s / 60,
-            "risk_score": risk_score, "path": path_geometry(G, path), "steps": steps,
-        })
+    candidates = k_diverse_routes(G, G_simple, orig_node, dest_node, bucket, k=8)
 
-    # safety_pct is relative to the riskiest of the three variants in THIS
-    # request — raw KDE sums have no fixed upper bound, so comparing the
-    # offered routes against each other is the meaningful signal.
-    max_risk = max(v["risk_score"] for v in raw_variants) or 1.0
+    extra_safe = safest_single_route(G, orig_node, dest_node, bucket, beta=3000.0)
+    if extra_safe:
+        existing_paths = {tuple(c["path"]) for c in candidates}
+        if tuple(extra_safe["path"]) not in existing_paths:
+            candidates.append(extra_safe)
+
+    if not candidates:
+        raise HTTPException(404, "No route found between these points")
+
+    fastest = min(candidates, key=lambda c: c["distance_m"])
+    safest = min(candidates, key=lambda c: c["risk_score"])
+
+    max_d = max(c["distance_m"] for c in candidates) or 1.0
+    max_r = max(c["risk_score"] for c in candidates) or 1.0
+
+    def combined_score(c):
+        return (c["distance_m"] / max_d) + (c["risk_score"] / max_r)
+
+    balanced = min(candidates, key=combined_score)
+
+    chosen = {"fastest": fastest, "balanced": balanced, "safest": safest}
+    ceiling = graph_state["risk_ceiling"].get(bucket, 1.0) or 1.0
 
     variants = []
-    for v in raw_variants:
-        safety_pct = round((1 - v["risk_score"] / max_risk) * 100, 1)
+    for label, c in chosen.items():
+        risk_per_km = c["risk_score"] / max(c["distance_m"] / 1000, 0.1)
+        safety_pct = round((1 - risk_per_km / ceiling) * 100, 1)
         variants.append(RouteVariant(
-            label=v["label"], distance_m=round(v["distance_m"]),
-            eta_minutes=round(v["eta_minutes"], 1), risk_score=round(v["risk_score"], 2),
+            label=label,
+            distance_m=round(c["distance_m"]),
+            eta_minutes=round(c["time_s"] / 60, 1),
+            risk_score=round(c["risk_score"], 2),
             safety_pct=max(0.0, min(safety_pct, 100.0)),
-            path=v["path"], steps=v["steps"],
+            path=path_geometry(G, c["path"]),
+            steps=build_steps(G, c["path"], bucket),
         ))
 
     return RouteResponse(variants=variants)
