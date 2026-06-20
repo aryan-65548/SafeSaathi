@@ -7,6 +7,7 @@ class RouteRequest(BaseModel):
     origin_lon: float
     dest_lat: float
     dest_lon: float
+    time_bucket: Optional[str] = None
 
 
 class RouteStep(BaseModel):
@@ -30,3 +31,10 @@ class RouteVariant(BaseModel):
 
 class RouteResponse(BaseModel):
     variants: List[RouteVariant]
+
+class IncidentReport(BaseModel):
+    lat: float
+    lon: float
+    category: str = "unspecified"
+    severity_weight: float = 1.0
+

@@ -1,12 +1,20 @@
 import h3
 from sqlalchemy import create_engine, text
 from app.config import settings
+from app.time_buckets import TIME_BUCKETS
+
 
 def load_risk_lookup():
     engine = create_engine(settings.database_url)
     with engine.connect() as conn:
-        rows = conn.execute(text("SELECT h3_index, risk_score FROM risk_cells WHERE resolution = 8")).fetchall()
-    return {row.h3_index: row.risk_score for row in rows}
+        rows = conn.execute(text(
+            "SELECT h3_index, time_bucket, risk_score FROM risk_cells WHERE resolution = 8"
+        )).fetchall()
+    lookup = {}
+    for row in rows:
+        lookup.setdefault(row.h3_index, {})[row.time_bucket] = row.risk_score
+    return lookup
+
 
 def attach_risk_to_graph(G, risk_lookup):
     matched = 0
@@ -18,9 +26,9 @@ def attach_risk_to_graph(G, risk_lookup):
             lat = (G.nodes[u]["y"] + G.nodes[v]["y"]) / 2
             lon = (G.nodes[u]["x"] + G.nodes[v]["x"]) / 2
         cell = h3.latlng_to_cell(lat, lon, 8)
-        risk = risk_lookup.get(cell, 0.0)
-        if risk:
+        bucket_scores = risk_lookup.get(cell, {})
+        if bucket_scores:
             matched += 1
-        data["risk"] = risk
+        data["risk_by_bucket"] = {b: bucket_scores.get(b, 0.0) for b in TIME_BUCKETS}
     print(f"Attached risk: {matched}/{G.number_of_edges()} edges landed in a scored cell")
     return G

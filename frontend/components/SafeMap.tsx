@@ -89,10 +89,41 @@ export default function SafeMap() {
   const [status, setStatus] = useState("");
   const [flyTo, setFlyTo] = useState<[number, number] | null>(null);
   const [showSteps, setShowSteps] = useState(false);
+  const [liveUpdate, setLiveUpdate] = useState(false);
 
+  // Initial heatmap load
   useEffect(() => {
     fetch(`${API}/heatmap?min_lat=21.10&min_lon=72.75&max_lat=21.25&max_lon=72.90&resolution=8`)
       .then(r => r.json()).then(setHeatmap);
+  }, []);
+
+  // Live heatmap updates via WebSocket
+  useEffect(() => {
+    if (!API) return;
+    const wsUrl = API.replace("http", "ws") + "/ws/heatmap";
+    const ws = new WebSocket(wsUrl);
+
+    ws.onmessage = (event) => {
+      const update = JSON.parse(event.data);
+      setHeatmap((prev: any) => {
+        if (!prev) return prev;
+        const features = prev.features.filter(
+          (f: any) => f.properties.h3_index !== update.h3_index
+        );
+        features.push({
+          type: "Feature",
+          geometry: update.geometry,
+          properties: { h3_index: update.h3_index, risk_score: update.risk_score },
+        });
+        return { type: "FeatureCollection", features };
+      });
+      setLiveUpdate(true);
+      setTimeout(() => setLiveUpdate(false), 1500);
+    };
+
+    ws.onerror = (e) => console.error("Heatmap WebSocket error:", e);
+
+    return () => ws.close();
   }, []);
 
   async function handleGo() {
@@ -123,7 +154,12 @@ export default function SafeMap() {
     <div className="flex h-screen bg-gray-950 text-white">
       {/* Left panel */}
       <div className="w-80 flex flex-col gap-3 p-4 z-10 bg-gray-900 shadow-xl overflow-y-auto">
-        <div className="text-xl font-bold text-white"> SafeSaathi</div>
+        <div className="flex items-center justify-between">
+          <div className="text-xl font-bold text-white"> SafeSaathi</div>
+          {liveUpdate && (
+            <span className="text-xs text-green-400 animate-pulse">● live update</span>
+          )}
+        </div>
         <div className="text-xs text-gray-400">Risk-aware navigation for Surat</div>
 
         <SearchBox
