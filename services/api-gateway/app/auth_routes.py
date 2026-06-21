@@ -5,7 +5,7 @@ from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
-
+from app.rate_limit import rate_limiter
 from app.config import settings
 from app.models import User
 from app.auth import (
@@ -49,7 +49,8 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-@router.post("/signup", status_code=status.HTTP_201_CREATED)
+@router.post("/signup", status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(rate_limiter("signup", limit=5, window_seconds=60))])
 def signup(req: SignupRequest, db: Session = Depends(get_db)):
     if db.query(User).filter(User.email == req.email).first():
         raise HTTPException(400, "Email already registered")
@@ -62,7 +63,8 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
     return {"message": "Account created"}
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse,
+             dependencies=[Depends(rate_limiter("login", limit=10, window_seconds=60))])
 def login(req: LoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == req.email).first()
 
@@ -85,8 +87,8 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     refresh_token = create_refresh_token(db, user)
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
-
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse,
+             dependencies=[Depends(rate_limiter("refresh", limit=20, window_seconds=60))])
 def refresh(req: RefreshRequest, db: Session = Depends(get_db)):
     user, new_refresh_token = rotate_refresh_token(db, req.refresh_token)
     if not user:

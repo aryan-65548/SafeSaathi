@@ -94,7 +94,7 @@ def get_route(req: RouteRequest):
 
     candidates = k_diverse_routes(G, G_simple, orig_node, dest_node, bucket, k=8)
 
-    extra_safe = safest_single_route(G, orig_node, dest_node, bucket, beta=3000.0)
+    extra_safe = safest_single_route(G, orig_node, dest_node, bucket, beta=1500.0)
     if extra_safe:
         existing_paths = {tuple(c["path"]) for c in candidates}
         if tuple(extra_safe["path"]) not in existing_paths:
@@ -104,15 +104,19 @@ def get_route(req: RouteRequest):
         raise HTTPException(404, "No route found between these points")
 
     fastest = min(candidates, key=lambda c: c["distance_m"])
-    safest = min(candidates, key=lambda c: c["risk_score"])
 
-    max_d = max(c["distance_m"] for c in candidates) or 1.0
-    max_r = max(c["risk_score"] for c in candidates) or 1.0
+    # Bound how much extra distance each tier may trade for lower risk —
+    # robust regardless of trip length or how risk happens to be
+    # distributed, unlike a fixed beta constant which previously produced
+    # absurd 50km+ detours on longer trips through dense risk zones.
+    BALANCED_MAX_RATIO = 1.4
+    SAFEST_MAX_RATIO = 2.0
 
-    def combined_score(c):
-        return (c["distance_m"] / max_d) + (c["risk_score"] / max_r)
+    balanced_pool = [c for c in candidates if c["distance_m"] <= fastest["distance_m"] * BALANCED_MAX_RATIO]
+    safest_pool = [c for c in candidates if c["distance_m"] <= fastest["distance_m"] * SAFEST_MAX_RATIO]
 
-    balanced = min(candidates, key=combined_score)
+    balanced = min(balanced_pool, key=lambda c: c["risk_score"])
+    safest = min(safest_pool, key=lambda c: c["risk_score"])
 
     chosen = {"fastest": fastest, "balanced": balanced, "safest": safest}
     ceiling = graph_state["risk_ceiling"].get(bucket, 1.0) or 1.0

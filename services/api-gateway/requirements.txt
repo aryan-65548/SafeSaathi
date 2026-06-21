@@ -4,6 +4,7 @@ annotated-types==0.7.0
 anyio==4.12.1
 argon2-cffi==25.1.0
 argon2-cffi-bindings==25.1.0
+async-timeout==5.0.1
 cffi==2.0.0
 click==8.1.8
 cryptography==49.0.0
@@ -28,6 +29,7 @@ python-dotenv==1.2.1
 python-jose==3.5.0
 python-multipart==0.0.20
 PyYAML==6.0.3
+redis==7.0.1
 rsa==4.9.1
 six==1.17.0
 SQLAlchemy==2.0.51
@@ -38,4 +40,5 @@ typing_extensions==4.15.0
 uvicorn==0.39.0
 uvloop==0.22.1
 watchfiles==1.1.1
+websocket-client==1.9.0
 websockets==15.0.1

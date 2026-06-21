@@ -1,6 +1,6 @@
 import itertools
-import networkx as nx
 import random
+import networkx as nx
 import numpy as np
 
 SPEED_MAP = {
@@ -48,7 +48,6 @@ def build_steps(G, path, bucket="day"):
         risk = d.get("risk_by_bucket", {}).get(bucket, 0.0)
         seg_length = d.get("length", 0.0)
 
-        # Merge consecutive edges on the same street
         j = i + 1
         while j < len(path) - 1:
             nd = edge_best(G, path[j], path[j + 1])
@@ -82,49 +81,6 @@ def build_steps(G, path, bucket="day"):
 def path_geometry(G, path):
     return [[float(G.nodes[n]["y"]), float(G.nodes[n]["x"])] for n in path]
 
-def k_diverse_routes(G, G_simple, orig, dest, bucket="day", k=6, penalty_factor=3.0):
-    """
-    Generates k diverse candidate routes via iterative edge-penalization
-    ("plateau method") instead of true Yen's k-shortest-simple-paths.
-    Yen's algorithm proved too slow on this graph (~13s/request at 221k
-    edges) since it effectively reruns a constrained search per candidate.
-    This approach costs only k independent Dijkstra runs: find a path,
-    penalize its edges, search again — each iteration is pushed toward a
-    genuinely different route without Yen's combinatorial overhead.
-    """
-    weights = {(u, v): d["length"] for u, v, d in G_simple.edges(data=True)}
-
-    def weight_fn(u, v, _):
-        return weights.get((u, v), 1.0)
-
-    candidates = []
-    seen_paths = set()
-
-    for _ in range(k):
-        try:
-            path = nx.shortest_path(G_simple, orig, dest, weight=weight_fn)
-        except nx.NetworkXNoPath:
-            break
-
-        path_key = tuple(path)
-        if path_key in seen_paths:
-            break
-        seen_paths.add(path_key)
-
-        distance_m, risk_score, time_s = path_stats(G, path, bucket)
-        candidates.append({
-            "path": path,
-            "distance_m": distance_m,
-            "risk_score": risk_score,
-            "time_s": time_s,
-        })
-
-        for u, v in zip(path[:-1], path[1:]):
-            if (u, v) in weights:
-                weights[(u, v)] *= penalty_factor
-
-    return candidates
-
 
 def build_simple_graph(G):
     """
@@ -145,13 +101,60 @@ def build_simple_graph(G):
             H.add_edge(u, v, length=length)
     return H
 
-def safest_single_route(G, orig, dest, bucket="day", beta=3000.0):
+
+def k_diverse_routes(G, G_simple, orig, dest, bucket="day", k=8, penalty_factor=3.0, max_attempts=30):
     """
-    One dedicated, heavily risk-weighted search — guarantees a genuinely
+    Generates up to k diverse candidate routes via iterative edge-
+    penalization ("plateau method"): find a shortest path, penalize its
+    edges, search again. Crucially, penalization continues even when a
+    repeat path is found — that's what lets the penalty compound (3x,
+    9x, 27x...) across attempts until a genuinely different route finally
+    becomes cheaper, instead of giving up after a single attempt.
+    """
+    weights = {(u, v): d["length"] for u, v, d in G_simple.edges(data=True)}
+
+    def weight_fn(u, v, _):
+        return weights.get((u, v), 1.0)
+
+    candidates = []
+    seen_paths = set()
+    attempts = 0
+
+    while len(candidates) < k and attempts < max_attempts:
+        attempts += 1
+        try:
+            path = nx.shortest_path(G_simple, orig, dest, weight=weight_fn)
+        except nx.NetworkXNoPath:
+            break
+
+        path_key = tuple(path)
+
+        for u, v in zip(path[:-1], path[1:]):
+            if (u, v) in weights:
+                weights[(u, v)] *= penalty_factor
+
+        if path_key in seen_paths:
+            continue
+        seen_paths.add(path_key)
+
+        distance_m, risk_score, time_s = path_stats(G, path, bucket)
+        candidates.append({
+            "path": path,
+            "distance_m": distance_m,
+            "risk_score": risk_score,
+            "time_s": time_s,
+        })
+
+    return candidates
+
+
+def safest_single_route(G, orig, dest, bucket="day", beta=1500.0):
+    """
+    One dedicated, risk-weighted search — guarantees a genuinely
     risk-minimized candidate exists in the pool, rather than hoping the
-    distance-diversified k_diverse_routes candidates happen to include one.
-    Runs directly on the MultiDiGraph (fine for plain shortest_path, unlike
-    Yen's algorithm which required the collapsed simple graph).
+    distance-diversified k_diverse_routes candidates happen to include
+    one. Runs directly on the MultiDiGraph (fine for plain shortest_path,
+    unlike Yen's algorithm which required the collapsed simple graph).
     """
     def weight_fn(u, v, d):
         return min(
@@ -165,16 +168,14 @@ def safest_single_route(G, orig, dest, bucket="day", beta=3000.0):
     distance_m, risk_score, time_s = path_stats(G, path, bucket)
     return {"path": path, "distance_m": distance_m, "risk_score": risk_score, "time_s": time_s}
 
+
 def calibrate_risk_ceiling(G, G_simple, bucket_list, samples=150, min_distance_m=1000):
     """
     One-time startup calibration: samples random OD pairs across the city,
     computes each one's pure fastest-by-distance route, and records its
     risk-per-km. The 85th percentile of that real distribution becomes the
     ceiling used to convert any route's risk into an absolute, request-
-    independent safety_pct — rather than comparing only the 3 variants
-    returned for one specific trip (which made "fastest" land at an
-    uninformative flat 0% almost every time, since it's near-guaranteed
-    to be the riskiest of just three self-selected options).
+    independent safety_pct.
     """
     nodes = list(G_simple.nodes)
     ceilings = {}
