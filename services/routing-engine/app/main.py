@@ -16,7 +16,8 @@ from app.graph_loader import load_surat_graph
 from app.heatmap import get_heatmap_geojson
 from app.risk_lookup import attach_risk_to_graph, load_risk_lookup
 from app.routing import (
-    path_geometry, path_stats, build_steps, k_diverse_routes, build_simple_graph, safest_single_route, calibrate_risk_ceiling,
+    path_geometry, path_stats, build_steps, k_diverse_routes,
+    build_simple_graph, safest_single_route, calibrate_risk_ceiling,
 )
 from app.schemas import RouteRequest, RouteResponse, RouteVariant, IncidentReport
 from app.time_buckets import TIME_BUCKETS, current_bucket
@@ -33,12 +34,17 @@ async def lifespan(app: FastAPI):
     risk_lookup = load_risk_lookup()
     attach_risk_to_graph(G, risk_lookup)
     graph_state["G"] = G
+
     print("Building simplified graph for k-shortest-paths search...")
     graph_state["G_simple"] = build_simple_graph(G)
+
     print("Calibrating absolute safety-score reference ceilings...")
     graph_state["risk_ceiling"] = calibrate_risk_ceiling(G, graph_state["G_simple"], TIME_BUCKETS)
     print(f"Risk ceilings: {graph_state['risk_ceiling']}")
+
     print("Graph ready.")
+    yield
+    graph_state.clear()
 
 
 app = FastAPI(title="SafeSaathi Routing Engine", lifespan=lifespan)
