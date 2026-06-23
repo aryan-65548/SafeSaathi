@@ -65,10 +65,10 @@ def build_steps(G, path, bucket="day"):
             "distance_m": round(seg_length),
             "risk": round(risk, 3),
             "risk_label": (
-                "🔴 High risk" if risk > 0.7
-                else "🟠 Moderate risk" if risk > 0.4
-                else "🟡 Low risk" if risk > 0.15
-                else "🟢 Safe"
+                " High risk" if risk > 0.7
+                else " Moderate risk" if risk > 0.4
+                else " Low risk" if risk > 0.15
+                else " Safe"
             ),
             "lat": G.nodes[path[i]]["y"],
             "lon": G.nodes[path[i]]["x"],
