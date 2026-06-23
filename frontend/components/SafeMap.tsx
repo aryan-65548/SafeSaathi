@@ -16,15 +16,15 @@ const ROUTE_COLORS: Record<string, string> = {
 };
 
 const ROUTE_LABELS: Record<string, string> = {
-  fastest: "⚡ Fastest",
-  balanced: "⚖️ Balanced",
-  safest: "🛡️ Safest",
+  fastest: " Fastest",
+  balanced: " Balanced",
+  safest: " Safest",
 };
 
 const BUCKET_LABELS: Record<string, string> = {
-  day: "☀️ Day",
-  evening: "🌆 Evening",
-  night: "🌙 Night",
+  day: " Day",
+  evening: " Evening",
+  night: " Night",
 };
 
 function riskColor(score: number) {
@@ -163,7 +163,7 @@ export default function SafeMap() {
       {/* Left panel */}
       <div className="w-80 flex flex-col gap-3 p-4 z-10 bg-gray-900 shadow-xl overflow-y-auto">
         <div className="flex items-center justify-between">
-          <div className="text-xl font-bold text-white">🛡️ SafeSaathi</div>
+          <div className="text-xl font-bold text-white"> SafeSaathi</div>
           {liveUpdate && (
             <span className="text-xs text-green-400 animate-pulse">● live update</span>
           )}
@@ -225,8 +225,8 @@ export default function SafeMap() {
               )}
             </div>
             <div className="flex gap-4 mt-1 text-sm text-gray-300">
-              <span>🕐 {r.eta_minutes} min</span>
-              <span>📍 {(r.distance_m / 1000).toFixed(1)} km</span>
+              <span> {r.eta_minutes} min</span>
+              <span> {(r.distance_m / 1000).toFixed(1)} km</span>
             </div>
             <div className="mt-1 text-xs text-gray-400">
               Safety score: <span className={r.safety_pct > 60 ? "text-green-400" : r.safety_pct > 30 ? "text-yellow-400" : "text-red-400"}>
