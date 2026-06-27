@@ -44,8 +44,8 @@ export default function DashboardPage() {
       icon: AlertOctagon,
       color: "from-amber-500 to-orange-500",
       iconColor: "text-amber-400",
-      status: "Coming Soon",
-      statusColor: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+      status: "Active",
+      statusColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
     },
     {
       title: "Legal Aid Assistant",
