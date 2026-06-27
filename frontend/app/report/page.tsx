@@ -8,7 +8,7 @@ import {
   AlertOctagon, ArrowLeft, Cpu, Loader, CheckCircle2,
   Calendar, Shield, ShieldAlert, Download, Search, Filter,
   Navigation, FileText, User, UserX, Clock, MapPin,
-  ChevronUp, ChevronDown
+  ChevronUp, ChevronDown, Mic, MicOff
 } from "lucide-react";
 
 // Load map dynamically to prevent SSR errors
@@ -41,6 +41,70 @@ export default function ReportPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [pdfDownloadingId, setPdfDownloadingId] = useState<number | null>(null);
+
+  // Voice states
+  const [isListening, setIsListening] = useState(false);
+  const [recognition, setRecognition] = useState<any>(null);
+
+  // Initialize SpeechRecognition
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        const rec = new SpeechRecognition();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = "en-IN";
+        
+        rec.onresult = (event: any) => {
+          let interimTranscript = "";
+          let finalTranscript = "";
+
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+              finalTranscript += event.results[i][0].transcript;
+            } else {
+              interimTranscript += event.results[i][0].transcript;
+            }
+          }
+
+          if (finalTranscript) {
+            setRawText(prev => prev + (prev.endsWith(" ") || prev === "" ? "" : " ") + finalTranscript);
+          }
+        };
+
+        rec.onerror = (err: any) => {
+          console.error("Speech recognition error:", err);
+          setIsListening(false);
+        };
+
+        rec.onend = () => {
+          setIsListening(false);
+        };
+
+        setRecognition(rec);
+      }
+    }
+  }, []);
+
+  const toggleListening = () => {
+    if (!recognition) {
+      alert("Speech recognition is not supported in this browser. Please use Chrome, Safari or Edge.");
+      return;
+    }
+
+    if (isListening) {
+      recognition.stop();
+      setIsListening(false);
+    } else {
+      try {
+        recognition.start();
+        setIsListening(true);
+      } catch (err) {
+        console.error("Failed to start speech recognition:", err);
+      }
+    }
+  };
 
   // Auth Guard
   useEffect(() => {
@@ -232,9 +296,32 @@ export default function ReportPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                  Narrative Description
-                </label>
+                <div className="flex justify-between items-center mb-1.5">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Narrative Description
+                  </label>
+                  <button
+                    type="button"
+                    onClick={toggleListening}
+                    className={`flex items-center gap-1.5 text-[9px] font-extrabold px-2.5 py-0.5 rounded border transition-all ${
+                      isListening
+                        ? "bg-red-500/10 text-red-400 border-red-500/20 animate-pulse"
+                        : "bg-slate-900 hover:bg-slate-850 text-slate-400 hover:text-white border-slate-800"
+                    }`}
+                  >
+                    {isListening ? (
+                      <>
+                        <Mic className="w-3 h-3 text-red-400 text-red-500 animate-pulse" />
+                        <span>Listening...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-3 h-3 text-slate-400" />
+                        <span>Voice Input</span>
+                      </>
+                    )}
+                  </button>
+                </div>
                 <textarea
                   className="w-full h-32 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500 transition-all duration-200 resize-none"
                   placeholder="Describe what occurred. PII such as email addresses, phone numbers, and names will be redacted automatically..."
