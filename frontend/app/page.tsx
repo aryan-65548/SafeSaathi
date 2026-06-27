@@ -54,8 +54,8 @@ export default function DashboardPage() {
       icon: Scale,
       color: "from-blue-500 to-indigo-500",
       iconColor: "text-blue-400",
-      status: "Coming Soon",
-      statusColor: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+      status: "Active",
+      statusColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
     },
     {
       title: "Harassment Detection",
