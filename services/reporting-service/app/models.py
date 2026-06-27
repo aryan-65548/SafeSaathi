@@ -20,5 +20,8 @@ class IncidentReportModel(Base):
     lat = Column(Float, nullable=False)
     lon = Column(Float, nullable=False)
     
+    upvotes = Column(Integer, default=0, nullable=False)
+    downvotes = Column(Integer, default=0, nullable=False)
+    
     timeline = Column(JSON, nullable=True) # Extracted who/what/where/when structured data
     created_at = Column(DateTime, default=datetime.utcnow)

@@ -111,7 +111,9 @@ def report_incident(
         "category": report.category,
         "severity": report.severity,
         "redacted_text": report.redacted_text,
-        "timeline": report.timeline
+        "timeline": report.timeline,
+        "upvotes": report.upvotes,
+        "downvotes": report.downvotes
     }
 
 @app.get("/incidents")
@@ -133,9 +135,39 @@ def list_incidents(
             "lon": inc.lon,
             "redacted_text": inc.redacted_text,
             "timeline": inc.timeline,
+            "upvotes": inc.upvotes,
+            "downvotes": inc.downvotes,
             "created_at": inc.created_at.isoformat()
         })
     return response_list
+
+@app.post("/incidents/{incident_id}/upvote")
+def upvote_incident(
+    incident_id: int,
+    db: Session = Depends(get_db),
+    user_payload: dict = Depends(get_current_user)
+):
+    report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Incident report not found")
+    report.upvotes += 1
+    db.commit()
+    db.refresh(report)
+    return {"id": report.id, "upvotes": report.upvotes, "downvotes": report.downvotes}
+
+@app.post("/incidents/{incident_id}/downvote")
+def downvote_incident(
+    incident_id: int,
+    db: Session = Depends(get_db),
+    user_payload: dict = Depends(get_current_user)
+):
+    report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Incident report not found")
+    report.downvotes += 1
+    db.commit()
+    db.refresh(report)
+    return {"id": report.id, "upvotes": report.upvotes, "downvotes": report.downvotes}
 
 @app.get("/incidents/{incident_id}/pdf")
 def get_incident_pdf(

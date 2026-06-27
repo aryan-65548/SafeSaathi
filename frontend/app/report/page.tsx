@@ -7,7 +7,8 @@ import Link from "next/link";
 import {
   AlertOctagon, ArrowLeft, Cpu, Loader, CheckCircle2,
   Calendar, Shield, ShieldAlert, Download, Search, Filter,
-  Navigation, FileText, User, UserX, Clock, MapPin
+  Navigation, FileText, User, UserX, Clock, MapPin,
+  ChevronUp, ChevronDown
 } from "lucide-react";
 
 // Load map dynamically to prevent SSR errors
@@ -138,6 +139,35 @@ export default function ReportPage() {
       alert("Failed to download PDF report");
     } finally {
       setPdfDownloadingId(null);
+    }
+  };
+
+  // Vote Handler
+  const handleVote = async (incidentId: number, type: "upvote" | "downvote") => {
+    // Optimistic update
+    setIncidents(prev =>
+      prev.map(inc => {
+        if (inc.id === incidentId) {
+          return {
+            ...inc,
+            upvotes: type === "upvote" ? (inc.upvotes ?? 0) + 1 : (inc.upvotes ?? 0),
+            downvotes: type === "downvote" ? (inc.downvotes ?? 0) + 1 : (inc.downvotes ?? 0),
+          };
+        }
+        return inc;
+      })
+    );
+
+    try {
+      const res = await apiFetch(`${REPORTING_API}/incidents/${incidentId}/${type}`, {
+        method: "POST"
+      });
+      if (!res.ok) {
+        fetchIncidents();
+      }
+    } catch (err) {
+      console.error(err);
+      fetchIncidents();
     }
   };
 
@@ -398,19 +428,42 @@ export default function ReportPage() {
                         </span>
                       </div>
 
-                      {/* Download PDF button */}
-                      <button
-                        onClick={() => downloadPdf(inc.id)}
-                        disabled={pdfDownloadingId === inc.id}
-                        className="text-[10px] font-bold text-slate-400 hover:text-white flex items-center gap-1 bg-slate-900 border border-slate-800 px-2 py-1 rounded hover:bg-slate-850 transition-colors shrink-0 disabled:opacity-50"
-                      >
-                        {pdfDownloadingId === inc.id ? (
-                          <Loader className="w-3 h-3 animate-spin text-blue-400" />
-                        ) : (
-                          <Download className="w-3 h-3" />
-                        )}
-                        <span>PDF</span>
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {/* Upvote / Downvote buttons */}
+                        <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg px-1.5 py-0.5">
+                          <button
+                            onClick={() => handleVote(inc.id, "upvote")}
+                            className="text-[9px] font-bold text-slate-400 hover:text-emerald-400 p-0.5 flex items-center gap-0.5 transition-colors"
+                            title="Upvote"
+                          >
+                            <ChevronUp className="w-3.5 h-3.5" />
+                            <span>{inc.upvotes ?? 0}</span>
+                          </button>
+                          <div className="w-[1px] h-3 bg-slate-800 mx-1" />
+                          <button
+                            onClick={() => handleVote(inc.id, "downvote")}
+                            className="text-[9px] font-bold text-slate-400 hover:text-red-400 p-0.5 flex items-center gap-0.5 transition-colors"
+                            title="Downvote"
+                          >
+                            <ChevronDown className="w-3.5 h-3.5" />
+                            <span>{inc.downvotes ?? 0}</span>
+                          </button>
+                        </div>
+
+                        {/* Download PDF button */}
+                        <button
+                          onClick={() => downloadPdf(inc.id)}
+                          disabled={pdfDownloadingId === inc.id}
+                          className="text-[10px] font-bold text-slate-400 hover:text-white flex items-center gap-1 bg-slate-900 border border-slate-800 px-2 py-1 rounded hover:bg-slate-850 transition-colors disabled:opacity-50"
+                        >
+                          {pdfDownloadingId === inc.id ? (
+                            <Loader className="w-3 h-3 animate-spin text-blue-400" />
+                          ) : (
+                            <Download className="w-3 h-3" />
+                          )}
+                          <span>PDF</span>
+                        </button>
+                      </div>
                     </div>
 
                     <p className="text-slate-300 text-xs leading-relaxed italic pr-2 font-mono">

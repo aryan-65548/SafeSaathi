@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {
-  MapContainer, TileLayer, Marker, useMap, Polyline
+  MapContainer, TileLayer, Marker, useMap, Polyline, Popup
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -159,6 +159,25 @@ export default function SafeMap() {
   const [showSteps, setShowSteps] = useState(false);
   const [liveUpdate, setLiveUpdate] = useState(false);
   const [timeBucket, setTimeBucket] = useState<string>("day");
+  
+  // Spot focusing from URL query params
+  const [focusedSpot, setFocusedSpot] = useState<{ lat: number; lon: number } | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const latStr = params.get("lat");
+      const lonStr = params.get("lon");
+      if (latStr && lonStr) {
+        const lat = parseFloat(latStr);
+        const lon = parseFloat(lonStr);
+        if (!isNaN(lat) && !isNaN(lon)) {
+          setFocusedSpot({ lat, lon });
+          setFlyTo([lat, lon]);
+        }
+      }
+    }
+  }, []);
   
   // Map styles: standard streets, filtered dark, or hybrid satellite
   const [mapStyle, setMapStyle] = useState<"streets" | "dark" | "satellite">("streets");
@@ -545,6 +564,27 @@ export default function SafeMap() {
             <Marker position={[dest.lat, dest.lon]}
               icon={L.divIcon({ className: "", html: `<div style="background:#dc2626;width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 0 10px rgba(220,38,38,0.5)"></div>` })}
             />
+          )}
+
+          {focusedSpot && (
+            <Marker position={[focusedSpot.lat, focusedSpot.lon]}
+              icon={L.divIcon({
+                className: "",
+                html: `
+                  <div class="relative flex items-center justify-center">
+                    <div class="animate-ping absolute inline-flex h-8 w-8 rounded-full bg-red-500 opacity-75"></div>
+                    <div class="relative rounded-full h-4.5 w-4.5 bg-red-600 border-2 border-white shadow-lg"></div>
+                  </div>
+                `
+              })}
+            >
+              <Popup>
+                <div className="text-slate-900 font-sans text-xs p-1">
+                  <div className="font-bold border-b border-slate-200 pb-1 mb-1">Safety Alert Spot</div>
+                  <div className="text-[10px]">Reported incident coordinate location.</div>
+                </div>
+              </Popup>
+            </Marker>
           )}
         </MapContainer>
       </div>
