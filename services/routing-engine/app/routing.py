@@ -94,44 +94,64 @@ def build_simple_graph(G):
     H.add_nodes_from(G.nodes(data=True))
     for u, v, data in G.edges(data=True):
         length = data.get("length", 1.0)
+        risk_by_bucket = data.get("risk_by_bucket", {})
         if H.has_edge(u, v):
             if length < H[u][v]["length"]:
                 H[u][v]["length"] = length
+                H[u][v]["risk_by_bucket"] = risk_by_bucket
         else:
-            H.add_edge(u, v, length=length)
+            H.add_edge(u, v, length=length, risk_by_bucket=risk_by_bucket)
     return H
 
 
 def k_diverse_routes(G, G_simple, orig, dest, bucket="day", k=8, penalty_factor=3.0, max_attempts=30):
     """
-    Generates up to k diverse candidate routes via iterative edge-
-    penalization ("plateau method"): find a shortest path, penalize its
-    edges, search again. Crucially, penalization continues even when a
-    repeat path is found — that's what lets the penalty compound (3x,
-    9x, 27x...) across attempts until a genuinely different route finally
-    becomes cheaper, instead of giving up after a single attempt.
+    Generates up to k diverse candidate routes using progressive multi-objective
+    risk weighting (varying beta coefficients) and spatial edge-penalization.
+    This guarantees that the candidate pool contains both fast paths, safe paths,
+    and balanced paths with genuine route diversity.
     """
-    weights = {(u, v): d["length"] for u, v, d in G_simple.edges(data=True)}
-
-    def weight_fn(u, v, _):
-        return weights.get((u, v), 1.0)
+    penalties = {(u, v): 1.0 for u, v in G_simple.edges}
+    
+    # Progressive risk coefficients to search the distance-safety Pareto frontier
+    betas = [0.0, 200.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 15000.0]
 
     candidates = []
     seen_paths = set()
     attempts = 0
 
     while len(candidates) < k and attempts < max_attempts:
+        beta = betas[min(len(candidates), len(betas) - 1)]
         attempts += 1
+        
+        def weight_fn(u, v, _):
+            edge_data = G_simple[u][v]
+            length = edge_data.get("length", 1.0)
+            risk = edge_data.get("risk_by_bucket", {}).get(bucket, 0.0)
+            base_weight = length + beta * risk
+            return base_weight * penalties.get((u, v), 1.0)
+
         try:
             path = nx.shortest_path(G_simple, orig, dest, weight=weight_fn)
         except nx.NetworkXNoPath:
-            break
+            # Fallback to pure shortest path if high beta blocks all connectivity
+            if beta > 0:
+                try:
+                    path = nx.shortest_path(
+                        G_simple, orig, dest, 
+                        weight=lambda u, v, _: G_simple[u][v].get("length", 1.0) * penalties.get((u, v), 1.0)
+                    )
+                except nx.NetworkXNoPath:
+                    break
+            else:
+                break
 
         path_key = tuple(path)
 
+        # Apply penalization to current route edges to stimulate spatial diversity
         for u, v in zip(path[:-1], path[1:]):
-            if (u, v) in weights:
-                weights[(u, v)] *= penalty_factor
+            if (u, v) in penalties:
+                penalties[(u, v)] *= penalty_factor
 
         if path_key in seen_paths:
             continue

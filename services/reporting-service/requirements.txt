@@ -1,0 +1,15 @@
+alembic==1.16.5
+anyio==4.12.1
+fastapi==0.128.8
+pydantic==2.13.4
+pydantic-settings==2.11.0
+python-dotenv==1.2.1
+python-jose==3.5.0
+python-multipart==0.0.20
+redis==7.0.1
+SQLAlchemy==2.0.51
+psycopg2-binary==2.9.12
+uvicorn==0.39.0
+onnxruntime==1.16.3
+reportlab==4.1.0
+httpx==0.27.0

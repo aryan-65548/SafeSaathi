@@ -1,0 +1,24 @@
+from datetime import datetime
+from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, Text, JSON
+from sqlalchemy.orm import declarative_base
+
+Base = declarative_base()
+
+class IncidentReportModel(Base):
+    __tablename__ = "incident_reports_service"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, nullable=True) # Nullable if reporting anonymously
+    anonymous = Column(Boolean, default=False)
+    
+    raw_text = Column(Text, nullable=False)
+    redacted_text = Column(Text, nullable=True)
+    
+    category = Column(String(50), nullable=False) # harassment/theft/assault/stalking/eve-teasing/SOS
+    severity = Column(Integer, default=3) # 1-5
+    
+    lat = Column(Float, nullable=False)
+    lon = Column(Float, nullable=False)
+    
+    timeline = Column(JSON, nullable=True) # Extracted who/what/where/when structured data
+    created_at = Column(DateTime, default=datetime.utcnow)

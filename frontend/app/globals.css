@@ -1,3 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+.google-dark-tiles img {
+  filter: invert(90%) hue-rotate(185deg) brightness(85%) contrast(110%) !important;
+}

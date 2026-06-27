@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AuthProvider } from "@/app/context/AuthContext";
+import SOSButton from "@/components/SOSButton";
 
 export const metadata: Metadata = {
   title: "SafeSaathi",
@@ -10,7 +12,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="h-full">
       <body className="h-full bg-gray-950 text-white">
-        {children}
+        <AuthProvider>
+          {children}
+          <SOSButton />
+        </AuthProvider>
       </body>
     </html>
   );
