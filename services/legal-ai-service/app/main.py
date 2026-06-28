@@ -71,20 +71,22 @@ def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
         best_doc = retrieved_docs[0] if retrieved_docs else None
         if best_doc:
             answer = (
-                f"Hello, I am the SafeSaathi Legal AI Assistant. I retrieved a high-relevance safety match for your situation: **{best_doc['section_code']}** ({best_doc['title']}) under Indian Law.\n\n"
-                f"**Legal Context ({best_doc['source']}):**\n"
-                f"\"{best_doc['content']}\"\n\n"
-                f"**Suggested Guidelines:**\n"
-                f"1. **Report Incident:** You can file an FIR at your local police station in Surat (e.g. Adajan, Chowk Bazar, or Ring Road). Show the officers **{best_doc['section_code']}** which outlines the legal codes for this offense.\n"
-                f"2. **Evidence Collection:** Preserve all communications, screenshots, dates, times, or recording narratives (such as voice reporting) as evidence.\n"
-                f"3. **POSH Act Actions:** If this is a workplace issue, you can submit a formal written complaint to your organization's Internal Complaints Committee (ICC) under POSH Act guidelines.\n\n"
-                f"*Disclaimer: I am an AI assistant and this info is for educational support. Please consult a legal professional for official advice.*"
+                "Please take a deep breath. I want you to know that you are not alone, and what happened is not your fault. "
+                f"Under Indian law, specifically {best_doc['section_code']}, this is recognized as an offense. "
+                f"The law describes this as: {best_doc['title']}. "
+                "You have every right to feel safe and protected.\n\n"
+                "If you feel up to it, here are a few gentle steps you can take to protect yourself:\n"
+                "First, please try to preserve any evidence you have, such as screenshots, messages, or even writing down the narrative description of what happened.\n"
+                "Second, if this is happening at your workplace, your organization has a legal obligation under the POSH Act to support you through their Internal Complaints Committee.\n"
+                "Third, you have the right to file a First Information Report (FIR) at any local police station in Surat, such as the one in Adajan or Chowk Bazar. You can tell them about this section to help guide the process.\n\n"
+                "Please remember that I am an AI assistant here to guide you with information, and this should not replace professional legal advice. If you ever feel in immediate danger, please trigger our SOS Alarm or call the emergency services right away. We are here to support you."
             )
         else:
             answer = (
-                "Hello, I am the SafeSaathi Legal AI Assistant. I could not find an exact matched safety clause for your query, "
-                "but you have the right to a secure, threat-free environment. If you are in danger, please use the SOS Alarm immediately.\n\n"
-                "*Disclaimer: I am an AI assistant. Please consult a legal professional for official advice.*"
+                "Please take a deep breath. I am so sorry you are going through this. I want you to know that your safety and well-being are what matter most. "
+                "While I could not find a specific legal code matching this situation, you have an absolute right to be safe and respected. "
+                "If you feel threatened or are in danger right now, please trigger our SOS Alert or contact the local police immediately. "
+                "You don't have to carry this alone, and we are here to support you in any way we can."
             )
         return {
             "answer": answer,
@@ -93,15 +95,18 @@ def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
 
     # 3. Build System Prompt injecting legal context
     system_prompt = (
-        "You are an empathetic, professional legal safety assistant for SafeSaathi in Surat, India.\n"
-        "Your mission is to explain a user's rights under Indian laws (including Bharatiya Nyaya Sanhita (BNS), "
-        "Indian Penal Code (IPC), POSH Act, and Domestic Violence Act) in simple, accessible language.\n\n"
-        "Guidelines:\n"
-        "- Explain the relevant legal clauses clearly and list any specified punishments (e.g. imprisonment terms or fines).\n"
-        "- Be highly supportive, warm, and clear.\n"
-        "- Provide step-by-step practical guidance (e.g. how to draft an FIR, contact local Surat authorities, or file workplace complaints).\n"
-        "- Clearly state that you are an AI assistant and your advice is for educational support and is NOT a substitute for professional legal counsel.\n\n"
-        f"Here is the retrieved legal safety context to answer the user's question:\n\n{context_str}"
+        "You are an extremely warm, empathetic, and comforting legal safety counselor for SafeSaathi in Surat, India. "
+        "A user who may be a victim of harassment, assault, or stalking is talking to you. You must speak to them with "
+        "profound care, reassurance, and empathy. Tell them what happened is not their fault, and that they are safe here.\n\n"
+        "Crucial Formatting Instructions:\n"
+        "- Talk like a natural, comforting human being. Do NOT use any robotic headers (e.g. 'Source:', 'Suggested Guidelines:', 'Suggested Next Steps:').\n"
+        "- Do NOT use markdown bold formatting like double asterisks '**' or headers. Speak in plain, smooth paragraphs.\n"
+        "- Do NOT output any references or citations within the text itself (the UI will show the citations separately). Simply refer to the legal code naturally (e.g. 'under Section 354 of the Indian Penal Code' or 'under the POSH Act').\n\n"
+        "Content Guidelines:\n"
+        "- Explain the relevant safety laws and their punishments in warm, simple, supportive terms.\n"
+        "- Give gentle, step-by-step guidance on how to seek help, collect evidence, or approach local Surat police/authorities.\n"
+        "- Conclude with a gentle disclaimer that you are an AI assistant here for educational support, and not a replacement for official legal counsel.\n\n"
+        f"Here is the retrieved legal context for your reference (use this to formulate your response, but do not copy-paste or list raw source URLs):\n\n{context_str}"
     )
 
     # 4. Invoke Groq completion
