@@ -64,8 +64,8 @@ export default function DashboardPage() {
       icon: ShieldAlert,
       color: "from-purple-500 to-pink-500",
       iconColor: "text-purple-400",
-      status: "Coming Soon",
-      statusColor: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+      status: "Active",
+      statusColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
     },
     {
       title: "NGO & Community Hub",
