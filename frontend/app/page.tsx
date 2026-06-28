@@ -36,6 +36,27 @@ export default function DashboardPage() {
   const [sosSelectedService, setSosSelectedService] = useState("");
   const ringtoneRef = useRef<{ stop: () => void } | null>(null);
 
+  // Live Geolocation coordinates
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  // Retrieve victim's actual live coordinates from browser Geolocation API
+  useEffect(() => {
+    if (typeof window !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          setUserCoords({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude
+          });
+        },
+        (err) => {
+          console.warn("Unable to fetch victim GPS coordinates, falling back to Surat center", err);
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+  }, []);
+
   // Sync profile data when user changes
   useEffect(() => {
     if (user) {
@@ -131,7 +152,9 @@ export default function DashboardPage() {
   const getWhatsAppLink = () => {
     if (!user || !user.angel_phone) return "#";
     const cleanPhone = user.angel_phone.replace(/[^\d+]/g, "");
-    const msg = `🚨 URGENT SAFESAATHI EMERGENCY ALERT! 🚨\n\nHello, I am in danger in Surat and need help! Please check on me immediately.\n\n📍 Location: Surat, India\n🗺️ Live Maps tracking: https://www.google.com/maps?q=21.1702,72.8311`;
+    const lat = userCoords?.lat ?? 21.1702;
+    const lng = userCoords?.lng ?? 72.8311;
+    const msg = `🚨 URGENT SAFESAATHI EMERGENCY ALERT! 🚨\n\nHello, I am in danger and need help immediately! Please check on me.\n\n📍 My Live Coordinates: ${lat.toFixed(6)}, ${lng.toFixed(6)}\n🗺️ Live Maps Tracking: https://www.google.com/maps?q=${lat},${lng}`;
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -141,10 +164,12 @@ export default function DashboardPage() {
     setSosTimer(0);
     setSosSelectedService("");
     
+    const lat = userCoords?.lat ?? 21.1702;
+    const lng = userCoords?.lng ?? 72.8311;
     const timeStr = new Date().toLocaleTimeString();
     const newLogs = [
       `[${timeStr}] INITIATING SECURE EMERGENCY TUNNEL...`,
-      `[${timeStr}] GPS FIX RESOLVED: Surat, India (21.1702° N, 72.8311° E)`,
+      `[${timeStr}] GPS FIX RESOLVED: ${lat.toFixed(6)}° N, ${lng.toFixed(6)}° E`,
       `[${timeStr}] DIALING PROTECTION ANGEL: ${user?.angel_name || "Guardian Angel"} (${user?.angel_phone || "No Number Registered"})`
     ];
     setSosLog(newLogs);
