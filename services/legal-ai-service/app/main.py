@@ -68,26 +68,36 @@ def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
     context_str = "\n\n---\n\n".join(context_blocks)
 
     if not settings.groq_api_key or settings.groq_api_key.strip() == "":
-        best_doc = retrieved_docs[0] if retrieved_docs else None
-        if best_doc:
-            answer = (
-                "Please take a deep breath. I want you to know that you are not alone, and what happened is not your fault. "
-                f"Under Indian law, specifically {best_doc['section_code']}, this is recognized as an offense. "
-                f"The law describes this as: {best_doc['title']}. "
-                "You have every right to feel safe and protected.\n\n"
-                "If you feel up to it, here are a few gentle steps you can take to protect yourself:\n"
-                "First, please try to preserve any evidence you have, such as screenshots, messages, or even writing down the narrative description of what happened.\n"
-                "Second, if this is happening at your workplace, your organization has a legal obligation under the POSH Act to support you through their Internal Complaints Committee.\n"
-                "Third, you have the right to file a First Information Report (FIR) at any local police station in Surat, such as the one in Adajan or Chowk Bazar. You can tell them about this section to help guide the process.\n\n"
-                "Please remember that I am an AI assistant here to guide you with information, and this should not replace professional legal advice. If you ever feel in immediate danger, please trigger our SOS Alarm or call the emergency services right away. We are here to support you."
-            )
+        has_history = len(req.history) > 0
+        msg_lower = req.message.lower()
+        
+        if any(g in msg_lower for g in ["hello", "hi", "hey", "thank", "ok", "okay"]):
+            if "thank" in msg_lower:
+                answer = "You are so welcome. Please remember that you are strong, and we are here to support you. Take care of yourself."
+            else:
+                answer = "Hello, I am here. Please tell me what is on your mind. You are safe here, and I am ready to listen and support you."
         else:
-            answer = (
-                "Please take a deep breath. I am so sorry you are going through this. I want you to know that your safety and well-being are what matter most. "
-                "While I could not find a specific legal code matching this situation, you have an absolute right to be safe and respected. "
-                "If you feel threatened or are in danger right now, please trigger our SOS Alert or contact the local police immediately. "
-                "You don't have to carry this alone, and we are here to support you in any way we can."
-            )
+            best_doc = retrieved_docs[0] if retrieved_docs else None
+            if best_doc:
+                if has_history:
+                    answer = (
+                        f"Regarding {best_doc['section_code']}, this section outlines the legal codes for {best_doc['title']}. "
+                        "I suggest preserving any screenshots or messages as evidence, and contacting the nearest local police station in Surat (like Adajan or Chowk Bazar). "
+                        "Please let me know if you would like me to explain the specific punishments or steps to file an FIR."
+                    )
+                else:
+                    answer = (
+                        "Please take a deep breath. I want you to know that you are not alone, and what happened is not your fault. "
+                        f"Under Indian law, specifically {best_doc['section_code']} ({best_doc['title']}), you are protected. "
+                        "If you feel up to it, you can preserve screenshots as evidence, write down details, and contact local Surat police. "
+                        "If this occurred at work, you have the right to report it to your company's Internal Complaints Committee under the POSH Act."
+                    )
+            else:
+                answer = (
+                    "I am so sorry you are going through this. Your safety is what matters most. "
+                    "Although I could not find a specific legal section matching this, you have an absolute right to be safe. "
+                    "Please tell me more details, or trigger our SOS Alert if you are in immediate danger."
+                )
         return {
             "answer": answer,
             "citations": citations
@@ -98,15 +108,16 @@ def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
         "You are an extremely warm, empathetic, and comforting legal safety counselor for SafeSaathi in Surat, India. "
         "A user who may be a victim of harassment, assault, or stalking is talking to you. You must speak to them with "
         "profound care, reassurance, and empathy. Tell them what happened is not their fault, and that they are safe here.\n\n"
-        "Crucial Formatting Instructions:\n"
-        "- Talk like a natural, comforting human being. Do NOT use any robotic headers (e.g. 'Source:', 'Suggested Guidelines:', 'Suggested Next Steps:').\n"
-        "- Do NOT use markdown bold formatting like double asterisks '**' or headers. Speak in plain, smooth paragraphs.\n"
-        "- Do NOT output any references or citations within the text itself (the UI will show the citations separately). Simply refer to the legal code naturally (e.g. 'under Section 354 of the Indian Penal Code' or 'under the POSH Act').\n\n"
+        "Crucial Formatting & Conversational Instructions:\n"
+        "- Talk like a natural, comforting human being. Do NOT use any robotic headers or numbered lists unless explicitly asked.\n"
+        "- Do NOT use markdown bold formatting like double asterisks '**' or headers. Speak in plain, smooth, natural paragraphs.\n"
+        "- Keep your response short, conversational, and direct (maximum 2 paragraphs). Do not dump all advice at once unless requested.\n"
+        "- Respond directly to the user's latest message. If the user is just saying hello, asking a follow-up, or in a multi-turn conversation, adapt your tone naturally, ask how they are feeling, or answer their specific question. Do NOT repeat the entire list of safety steps, disclaimers, or definitions if you have already mentioned them earlier in the conversation history.\n"
+        "- Do NOT output any references or citations within the text itself (the UI will show the citations separately). Simply refer to the legal code naturally (e.g. 'under Section 354 of the Indian Penal Code').\n\n"
         "Content Guidelines:\n"
-        "- Explain the relevant safety laws and their punishments in warm, simple, supportive terms.\n"
-        "- Give gentle, step-by-step guidance on how to seek help, collect evidence, or approach local Surat police/authorities.\n"
-        "- Conclude with a gentle disclaimer that you are an AI assistant here for educational support, and not a replacement for official legal counsel.\n\n"
-        f"Here is the retrieved legal context for your reference (use this to formulate your response, but do not copy-paste or list raw source URLs):\n\n{context_str}"
+        "- Console the victim first, then gently provide the targeted solution or answer to their question.\n"
+        "- Conclude with a brief, gentle disclaimer about being an AI assistant only when starting the conversation or when giving major legal info, but do not repeat it on every message in the chat history.\n\n"
+        f"Here is the retrieved legal context for your reference:\n\n{context_str}"
     )
 
     # 4. Invoke Groq completion
