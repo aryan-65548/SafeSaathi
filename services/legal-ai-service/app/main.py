@@ -43,12 +43,6 @@ def health_check():
 
 @app.post("/legal/chat")
 def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user)):
-    if not settings.groq_api_key:
-        raise HTTPException(
-            status_code=500,
-            detail="Groq API Key is not configured on the server."
-        )
-
     # 1. Retrieve relevant safety laws via Hybrid Search
     engine = get_retrieval_engine()
     retrieved_docs = engine.search(req.message, top_k=3)
@@ -72,6 +66,30 @@ def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
         })
 
     context_str = "\n\n---\n\n".join(context_blocks)
+
+    if not settings.groq_api_key or settings.groq_api_key.strip() == "":
+        best_doc = retrieved_docs[0] if retrieved_docs else None
+        if best_doc:
+            answer = (
+                f"Hello, I am the SafeSaathi Legal AI Assistant. I retrieved a high-relevance safety match for your situation: **{best_doc['section_code']}** ({best_doc['title']}) under Indian Law.\n\n"
+                f"**Legal Context ({best_doc['source']}):**\n"
+                f"\"{best_doc['content']}\"\n\n"
+                f"**Suggested Guidelines:**\n"
+                f"1. **Report Incident:** You can file an FIR at your local police station in Surat (e.g. Adajan, Chowk Bazar, or Ring Road). Show the officers **{best_doc['section_code']}** which outlines the legal codes for this offense.\n"
+                f"2. **Evidence Collection:** Preserve all communications, screenshots, dates, times, or recording narratives (such as voice reporting) as evidence.\n"
+                f"3. **POSH Act Actions:** If this is a workplace issue, you can submit a formal written complaint to your organization's Internal Complaints Committee (ICC) under POSH Act guidelines.\n\n"
+                f"*Disclaimer: I am an AI assistant and this info is for educational support. Please consult a legal professional for official advice.*"
+            )
+        else:
+            answer = (
+                "Hello, I am the SafeSaathi Legal AI Assistant. I could not find an exact matched safety clause for your query, "
+                "but you have the right to a secure, threat-free environment. If you are in danger, please use the SOS Alarm immediately.\n\n"
+                "*Disclaimer: I am an AI assistant. Please consult a legal professional for official advice.*"
+            )
+        return {
+            "answer": answer,
+            "citations": citations
+        }
 
     # 3. Build System Prompt injecting legal context
     system_prompt = (
