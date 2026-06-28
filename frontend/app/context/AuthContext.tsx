@@ -5,6 +5,9 @@ import { useRouter, usePathname } from "next/navigation";
 interface User {
   sub: string; // User ID
   email: string;
+  name?: string;
+  angel_name?: string;
+  angel_phone?: string;
   role: string;
   exp: number;
 }
@@ -16,6 +19,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   signup: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  updateAccessToken: (token: string) => void;
   apiFetch: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
@@ -207,8 +211,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return response;
   }, [accessToken, refreshTokens]);
 
+  const updateAccessToken = useCallback((token: string) => {
+    localStorage.setItem("accessToken", token);
+    setAccessToken(token);
+    const decoded = decodeJwt(token);
+    setUser(decoded);
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, accessToken, loading, login, signup, logout, apiFetch }}>
+    <AuthContext.Provider value={{ user, accessToken, loading, login, signup, logout, updateAccessToken, apiFetch }}>
       {children}
     </AuthContext.Provider>
   );

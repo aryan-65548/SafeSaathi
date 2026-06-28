@@ -26,6 +26,10 @@ def verify_password(password: str, hashed: str) -> bool:
 def create_access_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
+        "email": user.email,
+        "name": user.name or "",
+        "angel_name": user.angel_name or "",
+        "angel_phone": user.angel_phone or "",
         "role": user.role,
         "exp": datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes),
         "type": "access",
