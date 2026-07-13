@@ -101,7 +101,7 @@ flowchart TB
 
 ---
 
-## 🧭 The Routing Engine — How It Actually Thinks
+## The Routing Engine — How It Actually Thinks
 
 Here's the thing about "avoid the dangerous street" — it's not a single number you can just minimize. Distance and safety pull in opposite directions, and there's no one "correct" trade-off between them. So instead of computing *one* clever route, SafeSaathi computes a whole **spread of routes** and then picks the best of each type.
 
