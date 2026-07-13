@@ -1,6 +1,6 @@
 <div align="center">
 
-#SafeSaathi
+# SafeSaathi
 
 **An AI-powered safety companion that helps you get where you're going — the safe way.**
 
