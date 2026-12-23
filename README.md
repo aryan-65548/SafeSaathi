@@ -35,7 +35,8 @@ It's a safety-first platform built around **five independent services**, each do
 | Feature | What it actually does |
 |---|---|
 | **Risk-aware routing** | Returns up to 3 routes — *Fastest*, *Balanced*, *Safest* — from a live risk-scored road graph, and only shows the ones that genuinely differ |
-| **Incident reporting** | Citizens report incidents (with emails and phone numbers automatically redacted); reports are geo-tagged, categorized, and upvoted/downvoted by the community |
+| **Incident reporting** | Citizens report what happened, where and when. Phone numbers, emails, plates and common name/address phrases are redacted, and others only see a rough place and hour. One vote per person |
+| **Trust scoring** | One person can't fake a danger zone: reports count more when independent people confirm them, and less when they are repeated, disputed or from brand-new accounts |
 | **Legal aid assistant** | A RAG-based chatbot that retrieves relevant legal provisions (hybrid dense + keyword search) and answers safety-law questions |
 | **Harassment detection** | Classifies chat/text messages for sexual harassment, threats, stalking, doxxing — via LLM with a regex-based offline fallback |
 | **Live risk heatmap** | City-wide danger zones scored on an H3 hexagon grid, pushed to the frontend in real time over WebSockets |
@@ -104,6 +105,8 @@ Despite its name, `api-gateway` only handles accounts and login today. The brows
 
 **The loop that makes this "live":** someone reports an incident → it lands in a Redis stream → a background worker recomputes risk scores nearby → the new scores are pushed back out over `/ws/heatmap` → every user's map updates without a refresh, and the *next* route request already reflects the new danger zone.
 
+**Reports can't get lost on the way.** Each report is saved together with an outbox message in one transaction, then sent to Redis. If Redis is down, the message waits in Postgres and is retried.
+
 The worker is safe to crash: failed messages are retried, a retried report is never counted twice, and reports that can't be processed move to the `incident_reports_dead` stream. The routing engine reloads all scores whenever its Redis connection comes back, so it doesn't stay out of date after a dropped connection.
 
 ---
@@ -171,6 +174,21 @@ python scripts/benchmark_routes.py
 
 A separate offline job (`score_risk_kde.py`) runs a **kernel-density estimate** over historical incident reports: each incident contributes a Gaussian bump (500m bandwidth) to nearby H3 hex cells, weighted by severity and decayed with a 180-day half-life so old incidents fade out. Incidents are also time-bucketed (`day` / `evening` / `night`), with a bucket still picking up 40% weight from incidents reported in the *other* buckets — so a single well-lit street at 3pm isn't scored as if it's equally safe at 11pm.
 
+### Why one person can't fake a danger zone
+
+Every live report's severity is multiplied by a trust score from 0 to 1 (`app/trust.py`):
+
+| Signal | Effect |
+|---|---|
+| One unconfirmed report | Counts half; a quarter from an account under 3 days old |
+| Another established person reports within 500 m and 14 days | Halves the remaining doubt, for both reports |
+| The same person reports the same place again | Each repeat counts a quarter of the one before |
+| Votes from established accounts | Upvotes add a little trust; downvotes remove some, but never more than three quarters, so a group can't silence a real report |
+
+Thirty reports of one spot by one person used to count as 30. Now they count as 0.67. To notice repeats, the worker keeps a keyed hash of the reporter's ID and erases it after 30 days. SOS alerts go through the same scoring.
+
+### Scaling
+
 Scores are then scaled from 0 to 1, where 1 is the 95th percentile of cells with meaningful risk. The road network reaches far beyond the city, so near-zero countryside cells are left out: counting them once pushed about a third of the city's roads to maximum risk.
 
 ```mermaid
@@ -223,7 +241,7 @@ SafeSaathi/
     │   ├── scripts/             # OSM ingestion, KDE risk scoring, incident worker, benchmark
     │   ├── tests/               # Route search and live-update tests
     │   └── data/                # surat_drive.graphml (city road network)
-    ├── reporting-service/       # Incident reports, PII redaction, upvotes, PDF export
+    ├── reporting-service/       # Incident reports, PII redaction, voting, outbox, PDF export
     ├── legal-ai-service/        # Hybrid-retrieval legal chatbot
     └── harassment-detection/    # Text classifier for harassment/toxicity
 ```
@@ -241,8 +259,8 @@ SafeSaathi/
 | routing-engine | `GET /heatmap` | H3-hexagon risk GeoJSON for a bounding box |
 | routing-engine | `WS /ws/heatmap` | Live-push risk updates |
 | routing-engine | `POST /incidents/report` | Queue an incident for risk rescoring (login required) |
-| reporting-service | `POST /incidents/report`, `GET /incidents` | Submit and list incident reports |
-| reporting-service | `POST /incidents/{id}/upvote`, `/downvote` | Community voting |
+| reporting-service | `POST /incidents/report`, `GET /incidents` | Submit reports; list them with `limit`, `before` and `category` |
+| reporting-service | `POST /incidents/{id}/upvote`, `/downvote` | Community voting, one vote per person |
 | reporting-service | `GET /incidents/{id}/pdf` | Export an incident report as PDF |
 | legal-ai-service | `POST /legal/chat` | Ask a safety-law question |
 | harassment-detection | `POST /harassment/analyze` | Classify a message for harassment/toxicity |
@@ -305,15 +323,15 @@ npm run dev
 
 ### Running the tests
 
-The api-gateway tests and the routing engine's live-update tests need a Postgres and a Redis. They work in a temporary schema and only touch their own Redis keys.
+The api-gateway tests, the reporting service's API tests and the routing engine's live-update tests need a Postgres and a Redis. They work in a temporary schema and only touch their own Redis keys.
 
 ```bash
-cd services/routing-engine   # or services/api-gateway
+cd services/routing-engine   # or services/api-gateway, services/reporting-service
 pip install -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://user:password@localhost:5432/dbname TEST_REDIS_URL=redis://localhost:6379 pytest
 ```
 
-Without those two variables, the tests that need a database are skipped and the route search tests still run. The reporting service's tests need no database: install its `requirements-dev.txt` and run `pytest` in its folder.
+Without those two variables, the tests that need a database are skipped and the route search tests still run.
 
 ---
 
