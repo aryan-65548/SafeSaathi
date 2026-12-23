@@ -1,8 +1,10 @@
 import httpx
 from jose import jwt
+from dotenv import load_dotenv
+import os
 
-# Settings
-JWT_SECRET = "Ww5QUpU1CiCSRExFE1axI3upNy2Cvm94XWsQQxAWrd4zSZS42ItmClp-iQATVb9m"
+load_dotenv()
+JWT_SECRET = os.getenv("JWT_SECRET")
 JWT_ALGORITHM = "HS256"
 
 # 1. Generate JWT Access Token
