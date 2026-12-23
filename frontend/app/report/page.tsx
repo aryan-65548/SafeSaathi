@@ -35,6 +35,7 @@ export default function ReportPage() {
   const [rawText, setRawText] = useState("");
   const [location, setLocation] = useState<{ lat: number; lon: number } | null>(null);
   const [category, setCategory] = useState(""); // empty = detect from the text
+  const [occurredAt, setOccurredAt] = useState(""); // local time; empty = now
   const [anonymous, setAnonymous] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -173,7 +174,8 @@ export default function ReportPage() {
           lat: location.lat,
           lon: location.lon,
           anonymous,
-          category: category || undefined
+          category: category || undefined,
+          occurred_at: occurredAt ? new Date(occurredAt).toISOString() : undefined
         })
       });
 
@@ -182,6 +184,7 @@ export default function ReportPage() {
         setLastSubmission(data);
         setRawText("");
         setCategory("");
+        setOccurredAt("");
         setLocation(null);
         // Refresh incidents feed
         fetchIncidents();
@@ -343,6 +346,19 @@ export default function ReportPage() {
                     <option key={cat} value={cat}>{cat.replace("-", " ")}</option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label htmlFor="occurred-at" className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                  When did it happen? <span className="normal-case font-normal text-slate-500">Leave empty for just now</span>
+                </label>
+                <input
+                  id="occurred-at"
+                  type="datetime-local"
+                  value={occurredAt}
+                  onChange={e => setOccurredAt(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-blue-500 [color-scheme:dark]"
+                />
               </div>
 
               <div>
@@ -529,7 +545,7 @@ export default function ReportPage() {
                         </span>
                         <span className="text-[9px] font-bold text-slate-500 flex items-center gap-1">
                           <Clock className="w-2.5 h-2.5" />
-                          {new Date(inc.created_at).toLocaleDateString()}
+                          {new Date(inc.occurred_at).toLocaleDateString()}
                         </span>
                       </div>
 

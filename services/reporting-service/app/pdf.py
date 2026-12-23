@@ -1,5 +1,5 @@
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -16,6 +16,10 @@ BODY = ParagraphStyle("BodyTextCustom", parent=styles["BodyText"], fontSize=11, 
                       textColor=colors.HexColor("#334155"))
 HEADING = ParagraphStyle("Heading2Custom", parent=styles["Heading2"], fontSize=14, leading=18,
                          textColor=colors.HexColor("#1e293b"), spaceBefore=15, spaceAfter=10)
+
+
+def india_time(utc):
+    return utc + timedelta(hours=5, minutes=30)
 
 
 def plain(text, style=BODY):
@@ -46,7 +50,8 @@ def build_report_pdf(report, text, timeline) -> bytes:
             ("Category", report.category.upper()),
             ("Severity Level", f"{report.severity} / 5"),
             ("Coordinates", f"Lat: {report.lat:.4f}, Lon: {report.lon:.4f}"),
-            ("Date Reported", f"{report.created_at:%Y-%m-%d %H:%M:%S} UTC"),
+            ("Date of Incident", f"{india_time(report.occurred_at or report.created_at):%Y-%m-%d %H:%M} IST"),
+            ("Date Reported", f"{india_time(report.created_at):%Y-%m-%d %H:%M} IST"),
             ("Privacy Mode", "ANONYMOUS REPORT" if report.anonymous else f"User ID: {report.user_id}"),
         ], "#f8fafc", "#e2e8f0"),
         Spacer(1, 20),

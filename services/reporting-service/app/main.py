@@ -1,9 +1,9 @@
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 from fastapi import FastAPI, Depends, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 import redis
@@ -53,6 +53,7 @@ class IncidentReportCreate(BaseModel):
     lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     anonymous: bool = True
     category: Optional[Category] = None  # the reporter's own choice; detected from the text if left out
+    occurred_at: Optional[AwareDatetime] = None  # now, if left out
 
     @field_validator("raw_text")
     @classmethod
@@ -62,6 +63,18 @@ class IncidentReportCreate(BaseModel):
         if not value:
             raise ValueError("Please describe what happened")
         return value
+
+    @field_validator("occurred_at")
+    @classmethod
+    def check_time(cls, value):
+        if value is None:
+            return None
+        now = datetime.now(timezone.utc)
+        if value > now + timedelta(minutes=5):  # allows for a slightly fast clock
+            raise ValueError("The incident time can't be in the future")
+        if value < now - timedelta(days=365):
+            raise ValueError("Only incidents from the last year can be reported")
+        return min(value, now)
 
 def redacted_view(report: IncidentReportModel):
     """
@@ -91,6 +104,9 @@ def report_incident(
     nlp_results = classify_incident(payload.raw_text, payload.category)
     timeline_extracted = extract_timeline(redacted)
 
+    now = datetime.utcnow()
+    occurred_at = payload.occurred_at.astimezone(timezone.utc).replace(tzinfo=None) if payload.occurred_at else now
+
     # Save to database
     report = IncidentReportModel(
         user_id=assoc_user_id,
@@ -102,7 +118,8 @@ def report_incident(
         lat=payload.lat,
         lon=payload.lon,
         timeline=timeline_extracted,
-        created_at=datetime.utcnow()
+        occurred_at=occurred_at,
+        created_at=now
     )
     db.add(report)
     db.commit()
@@ -116,7 +133,7 @@ def report_incident(
                 "lon": str(payload.lon),
                 "category": nlp_results["category"],
                 "severity_weight": str(float(nlp_results["severity"])),
-                "occurred_at": datetime.utcnow().isoformat()
+                "occurred_at": occurred_at.isoformat()
             }
             # Add to Redis Stream
             r_client.xadd(STREAM, redis_msg)
@@ -172,7 +189,9 @@ def list_incidents(
             "upvotes": inc.upvotes,
             "downvotes": inc.downvotes,
             "my_vote": my_votes.get(inc.id, 0),
-            "created_at": inc.created_at.isoformat()
+            # "Z" marks these as UTC; without it browsers assume local time
+            "occurred_at": (inc.occurred_at or inc.created_at).isoformat() + "Z",
+            "created_at": inc.created_at.isoformat() + "Z"
         })
     return response_list
 

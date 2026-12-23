@@ -1,6 +1,7 @@
 import http.server
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import text
@@ -140,3 +141,27 @@ def test_filter_by_category(api):
     api.report(category="theft")
     api.report(category="stalking")
     assert [r["category"] for r in api.client.get("/incidents", params={"category": "theft"}).json()] == ["theft"]
+
+
+# Time of the incident
+
+def test_incident_time_reaches_the_risk_map(api):
+    from app import main
+
+    night = (datetime.now(timezone.utc) - timedelta(days=3)).replace(hour=18, minute=30, second=0, microsecond=0)
+    in_india = night.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    assert api.report(occurred_at=in_india.isoformat()).status_code == 201
+
+    [(_, message)] = main.r_client.xrange(main.STREAM)
+    assert datetime.fromisoformat(message["occurred_at"]) == night.replace(tzinfo=None)
+    [listed] = api.client.get("/incidents").json()
+    assert datetime.fromisoformat(listed["occurred_at"].replace("Z", "+00:00")) == night
+
+
+@pytest.mark.parametrize("offset", [timedelta(hours=1), timedelta(days=-400)])
+def test_impossible_incident_times_are_refused(api, offset):
+    assert api.report(occurred_at=(datetime.now(timezone.utc) + offset).isoformat()).status_code == 422
+
+
+def test_incident_time_needs_a_timezone(api):
+    assert api.report(occurred_at="2026-12-20T22:00:00").status_code == 422

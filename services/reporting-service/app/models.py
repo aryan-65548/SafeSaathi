@@ -24,6 +24,7 @@ class IncidentReportModel(Base):
     downvotes = Column(Integer, default=0, nullable=False)
     
     timeline = Column(JSON, nullable=True) # Extracted who/what/where/when structured data
+    occurred_at = Column(DateTime, nullable=True)  # UTC, as reported by the user
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
