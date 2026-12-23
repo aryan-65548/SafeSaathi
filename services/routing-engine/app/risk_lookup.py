@@ -25,8 +25,8 @@ class RiskIndex:
     Normalized risk for every H3 cell the road graph touches.
 
     All edges in a cell share one `risk_by_bucket` dict, which is only ever
-    mutated in place. Updating a cell therefore updates its edges in both the
-    full graph and the simplified one built from it, without a rebuild.
+    mutated in place. Updating a cell therefore updates all its edges, and
+    any RouteSearch built from the graph, without a rebuild.
     """
 
     def __init__(self, G):
