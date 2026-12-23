@@ -13,6 +13,7 @@ pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
+ROTATION_GRACE = timedelta(seconds=10)
 
 
 def hash_password(password: str) -> str:
@@ -55,29 +56,38 @@ def create_refresh_token(db: Session, user: User) -> str:
     return raw_token
 
 
+def revoke_all_sessions(db: Session, user_id: int) -> None:
+    # Clearing rotated_at also ends the grace period below
+    db.query(RefreshToken).filter(RefreshToken.user_id == user_id).update({"revoked": 1, "rotated_at": None})
+
+
 def rotate_refresh_token(db: Session, raw_token: str):
     """
-    Reuse of an already-rotated (revoked) refresh token is treated as a theft
-    signal: every refresh token for that user is revoked immediately.
-    Otherwise: revoke the presented token, issue a fresh one (rotation).
+    Swaps a refresh token for a new one. Reusing an already swapped token is
+    treated as theft and revokes every session of that user, except within
+    ROTATION_GRACE: two open tabs often refresh with the same token at once.
     """
     token_hash = _hash_refresh_token(raw_token)
-    record = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
-
-    if not record:
+    user_id = db.query(RefreshToken.user_id).filter(RefreshToken.token_hash == token_hash).scalar()
+    if user_id is None:
         return None, None
+
+    # Locked so a password reset can't revoke everything while a new token is being made
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    if not user:
+        return None, None
+    record = db.query(RefreshToken).filter(RefreshToken.token_hash == token_hash).first()
+    now = datetime.utcnow()
 
     if record.revoked:
-        db.query(RefreshToken).filter(RefreshToken.user_id == record.user_id).update({"revoked": 1})
-        db.commit()
+        if not record.rotated_at or now - record.rotated_at > ROTATION_GRACE:
+            revoke_all_sessions(db, user.id)
+            db.commit()
+            return None, None
+    elif record.expires_at < now:
         return None, None
+    else:
+        record.revoked = 1
+        record.rotated_at = now
 
-    if record.expires_at < datetime.utcnow():
-        return None, None
-
-    record.revoked = 1
-    db.commit()
-
-    user = db.get(User, record.user_id)
-    new_token = create_refresh_token(db, user)
-    return user, new_token
+    return user, create_refresh_token(db, user)

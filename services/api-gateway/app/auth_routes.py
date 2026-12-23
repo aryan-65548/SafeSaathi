@@ -13,10 +13,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker, Session
 from app.rate_limit import rate_limiter, _redis_client
 from app.config import settings
-from app.models import User, RefreshToken
+from app.models import User
 from app.auth import (
     hash_password, verify_password, create_access_token,
-    create_refresh_token, rotate_refresh_token, decode_token,
+    create_refresh_token, rotate_refresh_token, revoke_all_sessions, decode_token,
     MAX_FAILED_ATTEMPTS, LOCKOUT_MINUTES,
 )
 
@@ -288,6 +288,6 @@ def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
     user.failed_login_attempts = 0
     user.locked_until = None
     # Sign out every device, in case someone else was logged in
-    db.query(RefreshToken).filter(RefreshToken.user_id == user.id).update({"revoked": 1})
+    revoke_all_sessions(db, user.id)
     db.commit()
     return {"message": "Password updated successfully"}
