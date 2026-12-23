@@ -233,16 +233,21 @@ export default function SafeMap() {
     ws.onmessage = (event) => {
       const update = JSON.parse(event.data);
       setHeatmap((prev: any) => {
-        if (!prev) return prev;
-        const features = prev.features.filter(
-          (f: any) => f.properties.h3_index !== update.h3_index
-        );
-        features.push({
-          type: "Feature",
-          geometry: update.geometry,
-          properties: { h3_index: update.h3_index, risk_score: update.risk_score },
-        });
-        return { type: "FeatureCollection", features };
+        if (!prev?.features) return prev;
+        // Only apply scores for the time of day currently on screen
+        const changed = update.cells.filter((c: any) => c.scores[prev.time_bucket]);
+        const changedIds = new Set(changed.map((c: any) => c.h3_index));
+        return {
+          ...prev,
+          features: [
+            ...prev.features.filter((f: any) => !changedIds.has(f.properties.h3_index)),
+            ...changed.map((c: any) => ({
+              type: "Feature",
+              geometry: c.geometry,
+              properties: { h3_index: c.h3_index, risk_score: c.scores[prev.time_bucket].heatmap_score },
+            })),
+          ],
+        };
       });
       setLiveUpdate(true);
       setTimeout(() => setLiveUpdate(false), 2000);
