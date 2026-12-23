@@ -1,8 +1,9 @@
 "use client";
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "@/app/context/AuthContext";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { getCurrentLocation, openSos, whatsAppAlertLink, type Location } from "@/lib/sos";
 import { 
   MapPin, AlertOctagon, Scale, ShieldAlert, Users, 
   LogOut, Shield, Map, Compass, Radio, User, Loader,
@@ -28,33 +29,11 @@ export default function DashboardPage() {
   const [isSavingAngel, setIsSavingAngel] = useState(false);
   const [angelError, setAngelError] = useState("");
 
-  // SOS Calling states
-  const [isSosCallActive, setIsSosCallActive] = useState(false);
-  const [sosCallStep, setSosCallStep] = useState<"dialing" | "connected" | "dispatch" | "complete">("dialing");
-  const [sosLog, setSosLog] = useState<string[]>([]);
-  const [sosTimer, setSosTimer] = useState(0);
-  const [sosSelectedService, setSosSelectedService] = useState("");
-  const ringtoneRef = useRef<{ stop: () => void } | null>(null);
+  // Location for the WhatsApp alert link
+  const [location, setLocation] = useState<Location | null>(null);
 
-  // Live Geolocation coordinates
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
-
-  // Retrieve victim's actual live coordinates from browser Geolocation API
   useEffect(() => {
-    if (typeof window !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setUserCoords({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude
-          });
-        },
-        (err) => {
-          console.warn("Unable to fetch victim GPS coordinates, falling back to Surat center", err);
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
-    }
+    getCurrentLocation().then(setLocation);
   }, []);
 
   // Sync profile data when user changes
@@ -65,188 +44,6 @@ export default function DashboardPage() {
       setTempAngelPhone(user.angel_phone || "");
     }
   }, [user]);
-
-  // Audio tone generator for simulated ringtone (440Hz / 480Hz dual-frequency modulated)
-  const playRingTone = () => {
-    if (typeof window === "undefined") return null;
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContextClass) return null;
-    try {
-      const ctx = new AudioContextClass();
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const gainNode = ctx.createGain();
-      
-      osc1.type = "sine";
-      osc1.frequency.setValueAtTime(440, ctx.currentTime);
-      osc2.type = "sine";
-      osc2.frequency.setValueAtTime(480, ctx.currentTime);
-      
-      gainNode.gain.setValueAtTime(0, ctx.currentTime);
-      gainNode.gain.linearRampToValueAtTime(0.15, ctx.currentTime + 0.1);
-      gainNode.gain.setValueAtTime(0.15, ctx.currentTime + 2.0);
-      gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + 2.15);
-      
-      osc1.connect(gainNode);
-      osc2.connect(gainNode);
-      gainNode.connect(ctx.destination);
-      
-      osc1.start();
-      osc2.start();
-      
-      return {
-        stop: () => {
-          try {
-            osc1.stop();
-            osc2.stop();
-            ctx.close();
-          } catch(e) {}
-        }
-      };
-    } catch(e) {
-      return null;
-    }
-  };
-
-  const speakText = (text: string) => {
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.95;
-      utterance.pitch = 1.0;
-      window.speechSynthesis.speak(utterance);
-    }
-  };
-
-  // Timer effect for call duration
-  useEffect(() => {
-    let interval: any;
-    if (isSosCallActive && (sosCallStep === "connected" || sosCallStep === "dispatch")) {
-      interval = setInterval(() => {
-        setSosTimer((prev) => prev + 1);
-      }, 1000);
-    } else {
-      setSosTimer(0);
-    }
-    return () => clearInterval(interval);
-  }, [isSosCallActive, sosCallStep]);
-
-  // Cleanup synthesis and ringing on unmount
-  useEffect(() => {
-    return () => {
-      if (ringtoneRef.current) {
-        ringtoneRef.current.stop();
-      }
-      if (typeof window !== "undefined" && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
-
-  const formatTimer = (secs: number) => {
-    const mins = Math.floor(secs / 60);
-    const remainingSecs = secs % 60;
-    return `${mins.toString().padStart(2, "0")}:${remainingSecs.toString().padStart(2, "0")}`;
-  };
-
-  const getWhatsAppLink = () => {
-    if (!user || !user.angel_phone) return "#";
-    const cleanPhone = user.angel_phone.replace(/[^\d+]/g, "");
-    const lat = userCoords?.lat ?? 21.1702;
-    const lng = userCoords?.lng ?? 72.8311;
-    const msg = `🚨 URGENT SAFESAATHI EMERGENCY ALERT! 🚨\n\nHello, I am in danger and need help immediately! Please check on me.\n\n📍 My Live Coordinates: ${lat.toFixed(6)}, ${lng.toFixed(6)}\n🗺️ Live Maps Tracking: https://www.google.com/maps?q=${lat},${lng}`;
-    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
-  };
-
-  const handleTriggerSos = () => {
-    setIsSosCallActive(true);
-    setSosCallStep("dialing");
-    setSosTimer(0);
-    setSosSelectedService("");
-    
-    const lat = userCoords?.lat ?? 21.1702;
-    const lng = userCoords?.lng ?? 72.8311;
-    const timeStr = new Date().toLocaleTimeString();
-    const newLogs = [
-      `[${timeStr}] INITIATING SECURE EMERGENCY TUNNEL...`,
-      `[${timeStr}] GPS FIX RESOLVED: ${lat.toFixed(6)}° N, ${lng.toFixed(6)}° E`,
-      `[${timeStr}] DIALING PROTECTION ANGEL: ${user?.angel_name || "Guardian Angel"} (${user?.angel_phone || "No Number Registered"})`
-    ];
-    setSosLog(newLogs);
-
-    const rTone = playRingTone();
-    ringtoneRef.current = rTone;
-
-    setTimeout(() => {
-      if (rTone) rTone.stop();
-      setSosCallStep("connected");
-      
-      const timeStr2 = new Date().toLocaleTimeString();
-      setSosLog((prev) => [
-        ...prev,
-        `[${timeStr2}] CALL ANSWERED by ${user?.angel_name || "Guardian Angel"}`,
-        `[${timeStr2}] CONNECTING VOICE SYNTESIZER AGENT...`
-      ]);
-      
-      const speechMsg = `Safe Saathi Emergency Alert! Your friend is in danger at Surat. Routing emergency dispatchers. Please stand by.`;
-      speakText(speechMsg);
-      
-      setSosLog((prev) => [
-        ...prev,
-        `[${timeStr2}] Agent Broadcast: "${speechMsg}"`
-      ]);
-    }, 3800);
-  };
-
-  const handleSelectService = (service: string, code: string) => {
-    setSosSelectedService(service);
-    setSosCallStep("dispatch");
-    
-    const timeStr = new Date().toLocaleTimeString();
-    setSosLog((prev) => [
-      ...prev,
-      `[${timeStr}] REDIRECTING TO FREE NATIVE DIALER: ${service} (${code})`,
-      `[${timeStr}] Opening device dialer app. Please tap call to connect.`
-    ]);
-
-    // Open standard tel URI to trigger mobile dialer for free
-    window.location.href = `tel:${code}`;
-
-    const dispatchMsg = `Safe Saathi calling ${service} dispatcher at ${code}. Engaging native telephone dialer bridge.`;
-
-    setTimeout(() => {
-      speakText(dispatchMsg);
-      const timeStr2 = new Date().toLocaleTimeString();
-      setSosLog((prev) => [
-        ...prev,
-        `[${timeStr2}] Phone dialer application engaged.`,
-        `[${timeStr2}] Agent Broadcast: "${dispatchMsg}"`
-      ]);
-
-      setTimeout(() => {
-        setSosCallStep("complete");
-        const timeStr3 = new Date().toLocaleTimeString();
-        setSosLog((prev) => [
-          ...prev,
-          `[${timeStr3}] Dispatch action completed.`,
-          `[${timeStr3}] SOS DIALER SESSION FINISHED.`
-        ]);
-        if (typeof window !== "undefined" && window.speechSynthesis) {
-          window.speechSynthesis.cancel();
-        }
-      }, 3500);
-    }, 1500);
-  };
-
-  const handleEndCall = () => {
-    if (ringtoneRef.current) {
-      ringtoneRef.current.stop();
-    }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
-    setIsSosCallActive(false);
-  };
 
   const handleSaveAngel = async () => {
     if (isSavingAngel) return;
@@ -466,13 +263,13 @@ export default function DashboardPage() {
               Welcome to SafeSaathi
             </h2>
             <p className="text-slate-450 max-w-xl text-xs sm:text-sm leading-relaxed mb-5">
-              Select a security micro-service module below to access safety features, navigate Surat securely, or report local threats. In case of immediate danger, press the SOS button to alert your registered Guardian Angel.
+              Select a security micro-service module below to access safety features, navigate Surat securely, or report local threats. In case of immediate danger, press the SOS button for one-tap calls to emergency services and a ready-to-send WhatsApp alert for your Guardian Angel.
             </p>
             
             {/* SOS Glowing Pulse Trigger Button */}
             <div className="flex justify-center sm:justify-start">
               <button
-                onClick={handleTriggerSos}
+                onClick={openSos}
                 className="px-6 py-3.5 bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 hover:from-rose-500 hover:to-red-500 text-white font-black text-xs uppercase tracking-widest rounded-xl transition-all duration-300 transform hover:scale-[1.03] active:scale-[0.98] shadow-lg shadow-red-500/20 hover:shadow-red-500/40 flex items-center gap-2.5 border border-red-500/30 group cursor-pointer"
               >
                 <Radio className="w-5 h-5 animate-pulse text-white group-hover:scale-110 duration-200" />
@@ -550,14 +347,14 @@ export default function DashboardPage() {
                       <span className="text-xs font-extrabold text-slate-200">{user?.angel_name}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">Calling Number</span>
+                      <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">Phone Number</span>
                       <span className="text-xs font-mono font-bold text-slate-350">{user?.angel_phone}</span>
                     </div>
                     <div className="p-2 bg-emerald-500/5 border border-emerald-500/10 rounded-xl text-[9px] text-emerald-400 text-center font-bold tracking-wider uppercase mt-1">
-                      ✓ Active Protection Guardian Online
+                      ✓ Guardian saved
                     </div>
                     <a
-                      href={getWhatsAppLink()}
+                      href={whatsAppAlertLink(user.angel_phone, location)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-full mt-2 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-[10px] font-black text-white rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/10 uppercase tracking-widest text-center"
@@ -622,127 +419,6 @@ export default function DashboardPage() {
         </div>
       </main>
 
-      {/* SOS VoIP Call Simulation Overlay */}
-      {isSosCallActive && (
-        <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 text-center animate-in fade-in duration-200">
-          <div className="w-full max-w-md bg-slate-900/80 border border-slate-850 rounded-3xl p-6 sm:p-8 shadow-2xl relative space-y-6 overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/5 blur-3xl rounded-full pointer-events-none" />
-            
-            {/* Visual Header */}
-            <div className="flex flex-col items-center justify-center space-y-3.5">
-              <div className="relative">
-                <div className="absolute inset-0 rounded-full bg-red-500/20 animate-ping" />
-                <div className="relative p-4 rounded-full bg-red-500/10 border border-red-500/20 text-red-500">
-                  <Radio className="w-8 h-8 animate-pulse" />
-                </div>
-              </div>
-              <div>
-                <h3 className="text-base font-black text-white tracking-wide uppercase">SafeSaathi Rescue Agent</h3>
-                <div className="text-[10px] font-black tracking-widest text-red-400 animate-pulse mt-1.5 uppercase">
-                  {sosCallStep === "dialing" && "DIALING GUARDIAN ANGEL..."}
-                  {sosCallStep === "connected" && `CONNECTED — ${formatTimer(sosTimer)}`}
-                  {sosCallStep === "dispatch" && "ALERTING EMERGENCY SERVICES..."}
-                  {sosCallStep === "complete" && "ALERTS TRANSMITTED"}
-                </div>
-              </div>
-            </div>
-
-            {/* Audio Wave Visualizer Simulation */}
-            {(sosCallStep === "connected" || sosCallStep === "dispatch") && (
-              <div className="flex justify-center items-center gap-1.5 h-8 my-1">
-                <div className="w-1.5 bg-red-500/80 rounded animate-[bounce_0.6s_infinite_100ms] h-6" />
-                <div className="w-1.5 bg-red-400/80 rounded animate-[bounce_0.6s_infinite_200ms] h-4" />
-                <div className="w-1.5 bg-red-500/80 rounded animate-[bounce_0.6s_infinite_300ms] h-8" />
-                <div className="w-1.5 bg-red-600/80 rounded animate-[bounce_0.6s_infinite_400ms] h-5" />
-                <div className="w-1.5 bg-red-450/80 rounded animate-[bounce_0.6s_infinite_500ms] h-7" />
-              </div>
-            )}
-
-            {/* Terminal logs */}
-            <div className="bg-black/90 rounded-2xl border border-slate-850 p-4 text-left h-44 overflow-y-auto font-mono text-[9px] text-emerald-400 space-y-1.5 scrollbar-thin">
-              {sosLog.map((log, index) => (
-                <div key={index} className="leading-relaxed">
-                  {log}
-                </div>
-              ))}
-            </div>
-
-            {/* Step Content */}
-            {sosCallStep === "connected" && (
-              <div className="space-y-3.5 animate-in fade-in duration-200">
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Assign Emergency Services Dispatcher:
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    onClick={() => handleSelectService("Police Control", "100")}
-                    className="p-3 bg-blue-950/40 hover:bg-blue-900/40 border border-blue-500/20 hover:border-blue-500/50 rounded-xl text-[9px] font-black text-blue-400 hover:text-blue-300 transition-all uppercase tracking-wider cursor-pointer"
-                  >
-                    Police (100)
-                  </button>
-                  <button
-                    onClick={() => handleSelectService("Women Safety", "1091")}
-                    className="p-3 bg-purple-950/40 hover:bg-purple-900/40 border border-purple-500/20 hover:border-purple-500/50 rounded-xl text-[9px] font-black text-purple-400 hover:text-purple-300 transition-all uppercase tracking-wider cursor-pointer"
-                  >
-                    Women (1091)
-                  </button>
-                  <button
-                    onClick={() => handleSelectService("Ambulance", "108")}
-                    className="p-3 bg-emerald-950/40 hover:bg-emerald-900/40 border border-emerald-500/20 hover:border-emerald-500/50 rounded-xl text-[9px] font-black text-emerald-400 hover:text-emerald-350 transition-all uppercase tracking-wider cursor-pointer"
-                  >
-                    Medical (108)
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Dispatch Status */}
-            {sosCallStep === "dispatch" && (
-              <div className="p-4 bg-red-950/10 border border-red-500/10 rounded-2xl animate-in zoom-in-95 duration-200">
-                <p className="text-xs text-red-400 font-bold uppercase tracking-wider">
-                  Contacting {sosSelectedService} Dispatcher
-                </p>
-                <p className="text-[9px] text-slate-400 mt-1">
-                  Transmitting GPS live location, user description & safety telemetry.
-                </p>
-              </div>
-            )}
-
-            {/* Complete Status */}
-            {sosCallStep === "complete" && (
-              <div className="p-4 bg-emerald-950/10 border border-emerald-500/10 rounded-2xl space-y-1.5 animate-in zoom-in-95 duration-200">
-                <p className="text-xs text-emerald-450 font-bold uppercase tracking-wider">
-                  ✓ Dispatch Pipeline Complete
-                </p>
-                <p className="text-[9px] text-slate-400">
-                  Responders are routed to your current coordinate in Surat. Remain in a secure location.
-                </p>
-              </div>
-            )}
-
-            {/* Actions */}
-            <div className="pt-2 flex justify-center gap-3">
-              {user?.angel_phone && (
-                <a
-                  href={getWhatsAppLink()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black rounded-xl transition-all uppercase tracking-wider shadow-lg shadow-emerald-500/15 flex items-center justify-center text-center leading-none"
-                >
-                  WhatsApp Guardian
-                </a>
-              )}
-              <button
-                onClick={handleEndCall}
-                className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black rounded-xl transition-all uppercase tracking-wider shadow-lg shadow-rose-500/15 cursor-pointer"
-              >
-                {sosCallStep === "complete" ? "Close Console" : "End Connection"}
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
     </div>
   );
 }

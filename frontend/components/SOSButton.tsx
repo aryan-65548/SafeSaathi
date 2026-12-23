@@ -1,13 +1,18 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
-import { AlertOctagon, Phone, X, AlertTriangle, ShieldAlert, Siren, Volume2, VolumeX } from "lucide-react";
+import { Phone, X, AlertTriangle, ShieldAlert, Siren, Volume2, VolumeX, MessageCircle } from "lucide-react";
 import { useAuth } from "@/app/context/AuthContext";
+import { getCurrentLocation, onOpenSos, whatsAppAlertLink, type Location } from "@/lib/sos";
 
 export default function SOSButton() {
   const { user, accessToken } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
   const [countdown, setCountdown] = useState(5);
-  const [sosActive, setSosActive] = useState(false);
+  // undefined while still looking, null if unavailable
+  const [location, setLocation] = useState<Location | null | undefined>(undefined);
+  const [reportStatus, setReportStatus] = useState<"sending" | "saved" | "failed">("sending");
+  const sosRunRef = useRef(0); // increases on every start or cancel, so late results are ignored
+  const locationRef = useRef<Promise<Location | null> | null>(null);
   const [countingDown, setCountingDown] = useState(false);
   const [soundPlaying, setSoundPlaying] = useState(false);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -85,45 +90,49 @@ export default function SOSButton() {
   }, [countingDown, countdown]);
 
   const handleSOSClick = () => {
+    const run = ++sosRunRef.current;
     setCountdown(5);
     setCountingDown(true);
     setModalOpen(true);
+    setReportStatus("sending");
+    setLocation(undefined);
+    // Start now, so the position is usually ready when the countdown ends
+    locationRef.current = getCurrentLocation();
+    locationRef.current.then((found) => {
+      if (sosRunRef.current === run) setLocation(found);
+    });
   };
 
-  const triggerSOS = async () => {
-    setSosActive(true);
-    startSiren();
-    
-    try {
-      // Without a real position, send nothing: this report changes live risk
-      // scores, so a placeholder would mark the wrong streets as dangerous.
-      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 8000 })
-      );
-      const payload = {
-        lat: position.coords.latitude,
-        lon: position.coords.longitude,
-        category: "SOS",
-        severity_weight: 5.0,
-      };
+  useEffect(() => onOpenSos(handleSOSClick), []);
 
+  const triggerSOS = async () => {
+    const run = sosRunRef.current;
+    startSiren();
+
+    // Without a real position, send nothing: this report changes live risk
+    // scores, so a placeholder would mark the wrong streets as dangerous.
+    const found = await locationRef.current;
+    if (!found || sosRunRef.current !== run) return;
+
+    let saved = false;
+    try {
       // Not apiFetch: it logs the user out if a token refresh fails, which
       // would hide this modal and its emergency numbers mid-SOS.
       const res = await fetch(`${process.env.NEXT_PUBLIC_ROUTING_API || "http://localhost:8001"}/incidents/report`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...found, category: "SOS", severity_weight: 5.0 }),
       });
-      if (!res.ok) throw new Error(`Server responded ${res.status}`);
-      console.log("SOS report sent successfully.");
+      saved = res.ok;
     } catch (e) {
-      console.error("Error logging SOS alert to server:", e);
+      console.error("Error sending SOS report:", e);
     }
+    if (sosRunRef.current === run) setReportStatus(saved ? "saved" : "failed");
   };
 
   const cancelSOS = () => {
+    sosRunRef.current++;
     setCountingDown(false);
-    setSosActive(false);
     setModalOpen(false);
     stopSiren();
   };
@@ -164,9 +173,9 @@ export default function SOSButton() {
               // Countdown State
               <div className="text-center py-8">
                 <AlertTriangle className="w-16 h-16 text-yellow-500 mx-auto mb-4 animate-bounce" />
-                <h3 className="text-2xl font-bold text-white mb-2">Emergency SOS Triggering</h3>
+                <h3 className="text-2xl font-bold text-white mb-2">Starting SOS</h3>
                 <p className="text-sm text-slate-400 max-w-sm mx-auto mb-6">
-                  Initiating emergency transmission in...
+                  A loud siren will sound and your emergency contacts will open in...
                 </p>
                 <div className="w-24 h-24 rounded-full border-4 border-red-500 flex items-center justify-center text-4xl font-extrabold text-red-500 mx-auto mb-8 animate-pulse">
                   {countdown}
@@ -186,7 +195,7 @@ export default function SOSButton() {
                     <ShieldAlert className="w-8 h-8 animate-pulse" />
                     <div>
                       <h3 className="text-xl font-bold">SOS ACTIVE</h3>
-                      <p className="text-xs text-red-400">Emergency signal dispatched</p>
+                      <p className="text-xs text-red-400">No one is contacted automatically</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -206,11 +215,39 @@ export default function SOSButton() {
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-center mb-6">
-                  <p className="text-sm font-medium text-red-400 leading-relaxed">
-                    A high-priority incident reports packet containing your coordinates has been sent. Emergency responder authorities have been alerted.
+                <p className="text-sm text-slate-300 text-center mb-4">
+                  SafeSaathi can&apos;t call for you. Tap below to get help.
+                </p>
+                <a
+                  href="tel:112"
+                  className="flex items-center justify-center gap-3 w-full py-4 mb-3 bg-red-600 hover:bg-red-500 text-white text-lg font-extrabold rounded-xl transition-colors"
+                >
+                  <Phone className="w-6 h-6" />
+                  <span>Call 112 now</span>
+                </a>
+                {user.angel_phone ? (
+                  <a
+                    href={whatsAppAlertLink(user.angel_phone, location ?? null)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-3 w-full py-3 mb-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition-colors"
+                  >
+                    <MessageCircle className="w-5 h-5" />
+                    <span>WhatsApp {user.angel_name || "your guardian"}</span>
+                  </a>
+                ) : (
+                  <p className="text-xs text-slate-400 text-center mb-3">
+                    No guardian saved. You can add one on the dashboard.
                   </p>
-                </div>
+                )}
+                <p className="text-xs text-slate-400 text-center mb-6" role="status">
+                  {location === undefined && "Finding your location..."}
+                  {location === null && "Location unavailable. Tell them where you are."}
+                  {location && `Your location: ${location.lat.toFixed(5)}, ${location.lon.toFixed(5)}. `}
+                  {location && reportStatus === "sending" && "Adding it to the safety map..."}
+                  {location && reportStatus === "saved" && "Reported to the safety map. This does not alert the police."}
+                  {location && reportStatus === "failed" && "It could not be added to the safety map."}
+                </p>
 
                 <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">
                   Surat Emergency Contact Directory
@@ -269,9 +306,9 @@ export default function SOSButton() {
                 <div className="flex gap-3">
                   <button
                     onClick={cancelSOS}
-                    className="flex-1 py-3 bg-red-600 hover:bg-red-500 text-white font-semibold rounded-xl text-center transition-colors"
+                    className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl text-center transition-colors"
                   >
-                    Resolve / Deactivate SOS
+                    I&apos;m safe, close SOS
                   </button>
                 </div>
               </div>
