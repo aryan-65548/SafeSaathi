@@ -54,6 +54,14 @@ class IncidentReportCreate(BaseModel):
     lon: float
     anonymous: bool = True
 
+def redacted_view(report: IncidentReportModel):
+    """
+    The text and timeline that are safe to show other users. Computed on read
+    because older rows have a stored timeline built from the unredacted text.
+    """
+    text = redact_pii(report.redacted_text or "")
+    return text, extract_timeline(text)
+
 @app.get("/health")
 def health_check():
     return {"status": "ok", "service": "reporting-service"}
@@ -72,7 +80,7 @@ def report_incident(
     # NLP processing pipeline
     redacted = redact_pii(payload.raw_text)
     nlp_results = classify_incident(payload.raw_text)
-    timeline_extracted = extract_timeline(payload.raw_text)
+    timeline_extracted = extract_timeline(redacted)
 
     # Save to database
     report = IncidentReportModel(
@@ -126,6 +134,7 @@ def list_incidents(
     
     response_list = []
     for inc in incidents:
+        redacted_text, timeline = redacted_view(inc)
         response_list.append({
             "id": inc.id,
             "anonymous": inc.anonymous,
@@ -133,8 +142,8 @@ def list_incidents(
             "severity": inc.severity,
             "lat": inc.lat,
             "lon": inc.lon,
-            "redacted_text": inc.redacted_text,
-            "timeline": inc.timeline,
+            "redacted_text": redacted_text,
+            "timeline": timeline,
             "upvotes": inc.upvotes,
             "downvotes": inc.downvotes,
             "created_at": inc.created_at.isoformat()
@@ -179,6 +188,8 @@ def get_incident_pdf(
     report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).first()
     if not report:
         raise HTTPException(status_code=404, detail="Incident report not found")
+
+    redacted_text, timeline = redacted_view(report)
 
     # Generate PDF in memory
     buffer = io.BytesIO()
@@ -250,7 +261,6 @@ def get_incident_pdf(
     # Event Timeline Section (NER)
     story.append(Paragraph("Structured Event Timeline (NER)", heading2_style))
     
-    timeline = report.timeline or {"who": "N/A", "what": "N/A", "where": "N/A", "when": "N/A"}
     timeline_data = [
         [Paragraph("<b>WHO (Actor):</b>", body_style), Paragraph(timeline.get("who", "Unknown"), body_style)],
         [Paragraph("<b>WHAT (Action):</b>", body_style), Paragraph(timeline.get("what", "Unknown"), body_style)],
@@ -270,7 +280,7 @@ def get_incident_pdf(
 
     # Narrative Section
     story.append(Paragraph("Redacted Narrative Narrative", heading2_style))
-    narrative_p = Paragraph(report.redacted_text or "No text provided.", body_style)
+    narrative_p = Paragraph(redacted_text or "No text provided.", body_style)
     story.append(narrative_p)
 
     doc.build(story)

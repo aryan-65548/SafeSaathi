@@ -3,7 +3,11 @@ from typing import Dict, Any
 
 # Simple regex-based PII Redactor
 EMAIL_REGEX = re.compile(r"[\w\.-]+@[\w\.-]+\.\w+")
-PHONE_REGEX = re.compile(r"(\+91[\-\s]?)?[6789]\d{9}|(\b\d{5}[\-\s]?\d{5}\b)")
+PHONE_REGEX = re.compile(
+    r"(?<!\d)(?:(?:\+|00)?91[\s.-]*|0)?[6-9](?:[\s.-]?\d){9}(?!\d)"  # mobile, however it is spaced
+    r"|(?<!\d)\d{5}[\s-]?\d{5}(?!\d)"                                # any other 5+5 digit number
+    r"|(?<!\d)(?:\(0\d{2,4}\)|0\d{2,4})[\s-]?\d{6,8}(?!\d)"          # landline with area code
+)
 
 # Basic dictionary rules for zero-shot classification
 CATEGORY_KEYWORDS = {
@@ -16,7 +20,7 @@ CATEGORY_KEYWORDS = {
 
 def redact_pii(text: str) -> str:
     """
-    Redacts emails, phone numbers, and potential names/addresses from free text.
+    Redacts emails and phone numbers from free text. Names and addresses are not detected.
     """
     redacted = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
     redacted = PHONE_REGEX.sub("[REDACTED_PHONE]", redacted)
@@ -64,6 +68,7 @@ def classify_incident(text: str) -> Dict[str, Any]:
 def extract_timeline(text: str) -> Dict[str, Any]:
     """
     Extracts structured WHO, WHAT, WHERE, WHEN entities from free text reports.
+    Copies whole sentences, so only pass text that is already redacted.
     """
     text_lower = text.lower()
     
