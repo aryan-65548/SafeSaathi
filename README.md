@@ -235,7 +235,8 @@ SafeSaathi/
 | Service | Endpoint | Purpose |
 |---|---|---|
 | api-gateway | `POST /auth/signup`, `/auth/login`, `/auth/refresh` | Account creation & JWT issuance |
-| api-gateway | `POST /auth/forgot-password`, `/auth/reset-password` | Rate-limited password recovery |
+| api-gateway | `GET /auth/me`, `PUT /auth/profile` | Profile and guardian details |
+| api-gateway | `POST /auth/forgot-password`, `/auth/reset-password` | Password recovery with hashed, attempt-limited codes |
 | routing-engine | `POST /route` | Get one to three routes: Fastest, Balanced, Safest |
 | routing-engine | `GET /heatmap` | H3-hexagon risk GeoJSON for a bounding box |
 | routing-engine | `WS /ws/heatmap` | Live-push risk updates |
@@ -257,6 +258,8 @@ cp .env.example .env
 ```
 
 Set `DATABASE_URL=postgresql://safesaathi:localdevpassword@localhost:5432/safesaathi`, `REDIS_URL=redis://localhost:6379`, and a long random `JWT_SECRET` (`openssl rand -base64 48`). A Groq API key is optional: without one, the legal assistant and harassment detection use simpler offline fallbacks.
+
+Without `SMTP_USER` and `SMTP_PASSWORD`, password reset codes are printed in the gateway's terminal while `ENV=development`. When deploying, set `ENV=production` and put your website's address in `CORS_ORIGINS`.
 
 **2. Start Postgres and Redis:**
 
@@ -302,10 +305,10 @@ npm run dev
 
 ### Running the tests
 
-The routing engine's live-update tests need a Postgres and a Redis. They work in a temporary schema and uniquely named Redis keys.
+The api-gateway tests and the routing engine's live-update tests need a Postgres and a Redis. They work in a temporary schema and only touch their own Redis keys.
 
 ```bash
-cd services/routing-engine
+cd services/routing-engine   # or services/api-gateway
 pip install -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://user:password@localhost:5432/dbname TEST_REDIS_URL=redis://localhost:6379 pytest
 ```
