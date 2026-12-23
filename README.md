@@ -67,7 +67,7 @@ flowchart TB
     end
 
     subgraph Async["Background"]
-        WORKER["incident_worker.py<br/>consumes incident stream → rescoring"]
+        WORKER["incident_worker.py<br/>saves reports, updates nearby risk"]
     end
 
     FE -->|HTTPS| GW
@@ -86,8 +86,8 @@ flowchart TB
     LA --> PG
     HD -->|LLM call, or local regex fallback| HD
 
-    RD -->|xread| WORKER
-    WORKER -->|recompute KDE risk scores| PG
+    RD -->|xreadgroup| WORKER
+    WORKER -->|incident + risk scores, one transaction| PG
     WORKER -->|publish heatmap_updates| RD
     RD -->|pubsub| RE
 
@@ -98,6 +98,8 @@ flowchart TB
 ```
 
 **The loop that makes this "live":** someone reports an incident → it lands in a Redis stream → a background worker recomputes risk scores nearby → the new scores are pushed back out over `/ws/heatmap` → every user's map updates without a refresh, and the *next* route request already reflects the new danger zone.
+
+The worker is safe to crash: failed messages are retried, a retried report is never counted twice, and reports that can't be processed move to the `incident_reports_dead` stream. The routing engine reloads all scores whenever its Redis connection comes back, so it doesn't stay out of date after a dropped connection.
 
 ---
 
@@ -221,7 +223,11 @@ docker compose -f infra/docker-compose.yml up -d
 # 2. Start the routing engine
 cd services/routing-engine
 source .venv/bin/activate
+alembic upgrade head
 uvicorn app.main:app --reload --port 8001
+
+# In a second terminal (same folder and venv): apply new reports to the live risk map
+python scripts/incident_worker.py
 
 # 3. (repeat similarly for api-gateway, reporting-service, legal-ai-service, harassment-detection)
 
@@ -233,13 +239,23 @@ npm run dev
 
 Copy `.env.example` to `.env` in each service and fill in your database URL, Redis URL, and (for harassment-detection) a Groq API key.
 
+### Running the tests
+
+The live-loop tests need a Postgres and a Redis. They work in a temporary schema and uniquely named Redis keys.
+
+```bash
+cd services/routing-engine
+pip install -r requirements-dev.txt
+TEST_DATABASE_URL=postgresql://user:password@localhost:5432/dbname TEST_REDIS_URL=redis://localhost:6379 pytest
+```
+
 ---
 
 ## Roadmap
 
 - [ ] Push routing-engine's graph loader beyond a single hardcoded city
 - [ ] Move `incident_worker.py` from a manual script to a supervised background process
-- [ ] Add automated tests around the risk-scoring pipeline
+- [x] Add automated tests around the live risk-update pipeline
 - [ ] NGO-facing dashboard for aggregated incident trends
 
 ---
