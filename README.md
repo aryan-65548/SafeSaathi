@@ -224,7 +224,7 @@ Measured on 19 questions written after the search was designed (`tests/questions
 | Right law in the top 3 | 6 of 13 | 12 of 13 |
 | Unrelated questions refused | 0 of 6 | 6 of 6 |
 
-It is a small set written by the developers, so treat it as a regression check rather than proof of accuracy. The assistant gives general information, not legal advice.
+One of the 12 was fixed after this test exposed a parsing bug. It is a small set written by the developers, so treat it as a regression check rather than proof of accuracy. The assistant gives general information, not legal advice.
 
 ---
 
