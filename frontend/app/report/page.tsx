@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/app/context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -25,6 +25,8 @@ const REPORTING_API = process.env.NEXT_PUBLIC_REPORTING_API || "http://localhost
 
 const CATEGORIES = ["sexual-assault", "assault", "stalking", "theft", "eve-teasing", "harassment"];
 
+const PAGE_SIZE = 50;
+
 export default function ReportPage() {
   const { user, loading, apiFetch } = useAuth();
   const router = useRouter();
@@ -41,6 +43,8 @@ export default function ReportPage() {
   // Incident feed states
   const [incidents, setIncidents] = useState<any[]>([]);
   const [loadingFeed, setLoadingFeed] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const feedRequest = useRef(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [pdfDownloadingId, setPdfDownloadingId] = useState<number | null>(null);
@@ -117,13 +121,19 @@ export default function ReportPage() {
   }, [user, loading, router]);
 
   // Load feed on mount
-  const fetchIncidents = async () => {
-    setLoadingFeed(true);
+  const fetchIncidents = async (olderThan?: number) => {
+    const request = ++feedRequest.current;
+    if (!olderThan) setLoadingFeed(true);
     try {
-      const res = await apiFetch(`${REPORTING_API}/incidents`);
-      if (res.ok) {
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+      if (olderThan) params.set("before", String(olderThan));
+      if (filterCategory !== "all") params.set("category", filterCategory);
+      const res = await apiFetch(`${REPORTING_API}/incidents?${params}`);
+      // Ignore answers to an older filter
+      if (res.ok && request === feedRequest.current) {
         const data = await res.json();
-        setIncidents(data);
+        setIncidents(prev => (olderThan ? [...prev, ...data] : data));
+        setHasMore(data.length === PAGE_SIZE);
       }
     } catch (err) {
       console.error("Failed to load incidents:", err);
@@ -136,7 +146,7 @@ export default function ReportPage() {
     if (user) {
       fetchIncidents();
     }
-  }, [user]);
+  }, [user, filterCategory]);
 
   // Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
@@ -227,16 +237,11 @@ export default function ReportPage() {
     }
   };
 
-  // Filter logic
+  // Search covers the reports loaded so far; the category filter is applied by the server
   const filteredIncidents = incidents.filter(inc => {
-    const matchesSearch = inc.redacted_text.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    return inc.redacted_text.toLowerCase().includes(searchQuery.toLowerCase()) ||
       inc.category.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = filterCategory === "all" || inc.category.toLowerCase() === filterCategory.toLowerCase();
-    return matchesSearch && matchesCategory;
   });
-
-  // Every known category, plus any older ones still in the feed
-  const categories = Array.from(new Set([...CATEGORIES, ...incidents.map(i => i.category.toLowerCase())]));
 
   // Helper colors
   const getSeverityColor = (sev: number) => {
@@ -465,7 +470,7 @@ export default function ReportPage() {
 
               {/* PDF report download overall count */}
               <span className="text-[10px] font-bold bg-slate-950 border border-slate-850 px-2.5 py-1 rounded-full text-slate-400 w-max">
-                Total Logs: {incidents.length}
+                Showing {filteredIncidents.length}{hasMore ? "+" : ""}
               </span>
             </div>
 
@@ -475,7 +480,7 @@ export default function ReportPage() {
                 <Search className="absolute left-3 w-3.5 h-3.5 text-slate-500" />
                 <input
                   type="text"
-                  placeholder="Search narratives..."
+                  placeholder="Search loaded reports..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-800 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none focus:border-slate-700"
@@ -490,7 +495,7 @@ export default function ReportPage() {
                   className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-400 outline-none focus:border-slate-700 capitalize"
                 >
                   <option value="all">All Categories</option>
-                  {categories.map(cat => (
+                  {CATEGORIES.map(cat => (
                     <option key={cat} value={cat}>{cat.replace("-", " ")}</option>
                   ))}
                 </select>
@@ -629,6 +634,14 @@ export default function ReportPage() {
                     )}
                   </div>
                 ))
+              )}
+              {hasMore && !loadingFeed && (
+                <button
+                  onClick={() => fetchIncidents(incidents[incidents.length - 1].id)}
+                  className="w-full py-2 text-xs font-bold text-slate-400 hover:text-white bg-slate-900 border border-slate-800 rounded-xl transition-colors"
+                >
+                  Load older reports
+                </button>
               )}
             </div>
           </div>

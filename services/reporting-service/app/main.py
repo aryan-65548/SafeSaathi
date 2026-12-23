@@ -1,7 +1,7 @@
 import re
 from datetime import datetime
 from typing import Literal, Optional
-from fastapi import FastAPI, Depends, HTTPException, Response
+from fastapi import FastAPI, Depends, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import create_engine
@@ -136,11 +136,20 @@ def report_incident(
 
 @app.get("/incidents")
 def list_incidents(
+    limit: int = Query(50, ge=1, le=100),
+    before: Optional[int] = Query(None, description="Only reports older than this ID, for loading the next page"),
+    category: Optional[Category] = None,
     db: Session = Depends(get_db),
     user_payload: dict = Depends(get_current_user)
 ):
     # Only return redacted versions to the client for privacy
-    incidents = db.query(IncidentReportModel).order_by(IncidentReportModel.created_at.desc()).all()
+    query = db.query(IncidentReportModel)
+    if before is not None:
+        query = query.filter(IncidentReportModel.id < before)
+    if category:
+        query = query.filter(IncidentReportModel.category == category)
+    # By ID, not date: pages stay correct while new reports arrive
+    incidents = query.order_by(IncidentReportModel.id.desc()).limit(limit).all()
     
     my_votes = dict(
         db.query(ReportVote.report_id, ReportVote.value)

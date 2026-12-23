@@ -121,3 +121,22 @@ def test_simultaneous_votes_are_counted_once(api):
 def test_no_voting_on_your_own_report(api):
     report_id = api.report(anonymous=False).json()["id"]
     assert vote(api, report_id, "upvote", user_id=1).status_code == 400
+
+
+# Feed
+
+def test_paging_neither_skips_nor_repeats(api):
+    ids = [api.report().json()["id"] for _ in range(5)]
+    first = api.client.get("/incidents", params={"limit": 2}).json()
+    newest = api.report().json()["id"]  # arrives while someone is scrolling
+    second = api.client.get("/incidents", params={"limit": 2, "before": first[-1]["id"]}).json()
+    last = api.client.get("/incidents", params={"limit": 2, "before": second[-1]["id"]}).json()
+    assert [r["id"] for r in first + second + last] == ids[::-1]
+    assert newest not in ids
+    assert api.client.get("/incidents", params={"limit": 1000}).status_code == 422
+
+
+def test_filter_by_category(api):
+    api.report(category="theft")
+    api.report(category="stalking")
+    assert [r["category"] for r in api.client.get("/incidents", params={"category": "theft"}).json()] == ["theft"]
