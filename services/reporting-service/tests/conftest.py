@@ -1,0 +1,71 @@
+"""
+Tests using the `api` fixture need a Postgres and a Redis, and are skipped
+without them. They run the real migrations in a temporary schema.
+"""
+import os
+import uuid
+
+import pytest
+
+SCHEMA = f"test_{uuid.uuid4().hex}"
+DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+REDIS_URL = os.environ.get("TEST_REDIS_URL")
+READY = bool(DATABASE_URL and REDIS_URL)
+
+# Set before the app is imported, so a developer's .env is never used
+os.environ["DATABASE_URL"] = (
+    f"{DATABASE_URL}?options=-csearch_path={SCHEMA}" if READY else "postgresql://unused:unused@localhost:1/unused"
+)
+os.environ["REDIS_URL"] = REDIS_URL if READY else "redis://localhost:1"
+os.environ["JWT_SECRET"] = "test-secret"
+
+STORY = "A man followed me near the station"
+
+
+@pytest.fixture(scope="session")
+def database():
+    if not READY:
+        pytest.skip("TEST_DATABASE_URL and TEST_REDIS_URL are not set")
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine, text
+
+    admin = create_engine(DATABASE_URL)
+    with admin.begin() as conn:
+        conn.execute(text(f"CREATE SCHEMA {SCHEMA}"))
+    try:
+        command.upgrade(Config("alembic.ini"), "head")
+        yield create_engine(os.environ["DATABASE_URL"])
+    finally:
+        with admin.begin() as conn:
+            conn.execute(text(f"DROP SCHEMA {SCHEMA} CASCADE"))
+
+
+class Api:
+    def __init__(self, client):
+        self.client = client
+        self.user = {"user_id": 1, "role": "user"}
+
+    def report(self, raw_text=STORY, lat=21.17, lon=72.83, **extra):
+        return self.client.post("/incidents/report", json={"raw_text": raw_text, "lat": lat, "lon": lon, **extra})
+
+    def pdf(self, report_id):
+        return self.client.get(f"/incidents/{report_id}/pdf")
+
+
+@pytest.fixture
+def api(database, monkeypatch):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import text
+
+    from app import main
+
+    with database.begin() as conn:
+        conn.execute(text("TRUNCATE incident_reports_service CASCADE"))
+    # The real stream feeds a developer's live map, so tests never write to it
+    monkeypatch.setattr(main, "STREAM", f"test:{uuid.uuid4().hex}")
+    api = Api(TestClient(main.app))
+    monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user, lambda: api.user)
+    yield api
+    main.r_client.delete(main.STREAM)

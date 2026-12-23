@@ -1,0 +1,57 @@
+import http.server
+import threading
+
+import pytest
+from sqlalchemy import text
+
+from app import pdf
+
+PHONE_STORY = "A man near the station said call me on 98765 43210 at night"
+
+
+# Privacy
+
+def test_phone_number_is_never_shown(api, database, monkeypatch):
+    created = api.report(PHONE_STORY)
+    assert created.status_code == 201
+    # Older rows have a timeline built from the unredacted text
+    with database.begin() as conn:
+        conn.execute(text("UPDATE incident_reports_service SET timeline = CAST(:t AS json)"),
+                     {"t": '{"who": "%s", "where": "%s"}' % (PHONE_STORY, PHONE_STORY)})
+
+    shown = []
+    paragraph = pdf.Paragraph
+    monkeypatch.setattr(pdf, "Paragraph", lambda t, style: (shown.append(t), paragraph(t, style))[1])
+    assert api.pdf(created.json()["id"]).content.startswith(b"%PDF")
+    assert "[REDACTED_PHONE]" in " ".join(shown)
+    for output in (created.text, api.client.get("/incidents").text, " ".join(shown)):
+        assert "43210" not in output
+
+
+# PDF export
+
+def test_pdf_never_fetches_addresses_from_a_report(api):
+    fetched = []
+
+    class Target(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            fetched.append(self.path)
+            self.send_error(404)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Target)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        address = f"http://127.0.0.1:{server.server_port}/internal"
+        report = api.report(f'He was near <img src="{address}" width="9" height="9"/> the station').json()
+        assert api.pdf(report["id"]).status_code == 200
+    finally:
+        server.shutdown()
+    assert fetched == []
+
+
+@pytest.mark.parametrize("story", ["He stood < 5 metres away <b and shouted", "R&D office &amp; <para>", "one\ntwo", "x" * 5000], ids=["tag", "ampersand", "newline", "long"])
+def test_pdf_accepts_any_text(api, story):
+    assert api.pdf(api.report(story).json()["id"]).content.startswith(b"%PDF")
