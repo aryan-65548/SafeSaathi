@@ -10,7 +10,7 @@ import {
 
 interface Message {
   role: "user" | "assistant";
-  content: str;
+  content: string;
 }
 
 interface Citation {
