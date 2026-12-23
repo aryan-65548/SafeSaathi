@@ -235,3 +235,22 @@ def test_votes_reach_the_worker_but_not_from_new_accounts(api):
     votes = [m for m in api.stream() if m.get("type") == "votes"]
     assert [(m["upvotes"], m["downvotes"]) for m in votes] == [("1", "0"), ("1", "0")]
     assert votes[0]["source_id"] == f"report-{report_id}"
+
+
+def test_report_limit_is_per_person(api):
+    api.unlimited = False
+    codes = [api.report().status_code for _ in range(12)]
+    assert codes == [201] * 10 + [429] * 2
+    api.user = {"user_id": 2, "role": "user"}
+    assert api.report().status_code == 201
+
+
+def test_reports_are_accepted_while_redis_is_down(api, monkeypatch):
+    from app import main, outbox
+
+    down = redis.from_url("redis://localhost:1")
+    with monkeypatch.context() as patch:
+        patch.setattr(main, "r_client", down)
+        patch.setattr(outbox, "r_client", down)
+        api.unlimited = False
+        assert api.report().status_code == 201

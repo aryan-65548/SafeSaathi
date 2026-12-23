@@ -7,9 +7,10 @@ from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Query, Res
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
+import redis
 
 from app.models import IncidentReportModel, OutboxEvent, ReportVote
-from app.outbox import SessionLocal, publish_pending, retry_until
+from app.outbox import SessionLocal, publish_pending, r_client, retry_until
 from app.reporter import is_established, reporter_fields
 from app.token_verify import get_current_user
 from app.nlp_engine import CATEGORIES, redact_pii, classify_incident, extract_timeline
@@ -38,6 +39,8 @@ def get_db():
         yield db
     finally:
         db.close()
+
+REPORTS_PER_HOUR = 10
 
 Category = Literal[tuple(CATEGORIES)]
 
@@ -91,7 +94,20 @@ def redacted_view(report: IncidentReportModel):
 def health_check():
     return {"status": "ok", "service": "reporting-service"}
 
-@app.post("/incidents/report", status_code=201)
+def limit_reports(user: dict = Depends(get_current_user)):
+    """Stops floods. Skipped if Redis is down: real reports matter more, and trust scoring still applies."""
+    key = f"report-limit:{reporter_fields(user)['reporter']}"
+    try:
+        with r_client.pipeline() as pipe:
+            pipe.set(key, 0, ex=3600, nx=True)
+            pipe.incr(key)
+            count = pipe.execute()[1]
+    except redis.RedisError:
+        return
+    if count > REPORTS_PER_HOUR:
+        raise HTTPException(429, "You've sent several reports in the last hour. Please try again later. In danger, call 112.")
+
+@app.post("/incidents/report", status_code=201, dependencies=[Depends(limit_reports)])
 def report_incident(
     payload: IncidentReportCreate,
     background: BackgroundTasks,

@@ -17,7 +17,7 @@ os.environ["DATABASE_URL"] = (
     f"{DATABASE_URL}?options=-csearch_path={SCHEMA}" if READY else "postgresql://unused:unused@localhost:1/unused"
 )
 os.environ["REDIS_URL"] = REDIS_URL if READY else "redis://localhost:1"
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = uuid.uuid4().hex
 
 STORY = "A man followed me near the station"
 
@@ -42,12 +42,25 @@ def database():
             conn.execute(text(f"DROP SCHEMA {SCHEMA} CASCADE"))
 
 
+def clear_report_limits():
+    from app import main  # not outbox: some tests swap its client for a broken one
+    from app.reporter import reporter_fields
+
+    # Hashed with this run's own secret, so these can't belong to a real user
+
+    for user_id in (1, 2, 3, 7654321):
+        main.r_client.delete(f"report-limit:{reporter_fields({'user_id': user_id})['reporter']}")
+
+
 class Api:
     def __init__(self, client):
         self.client = client
         self.user = {"user_id": 1, "role": "user"}
+        self.unlimited = True
 
     def report(self, raw_text=STORY, lat=21.17, lon=72.83, **extra):
+        if self.unlimited:
+            clear_report_limits()
         return self.client.post("/incidents/report", json={"raw_text": raw_text, "lat": lat, "lon": lon, **extra})
 
     def stream(self):
@@ -75,3 +88,4 @@ def api(database, monkeypatch):
     monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user, lambda: api.user)
     yield api
     outbox.r_client.delete(outbox.STREAM)
+    clear_report_limits()
