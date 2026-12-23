@@ -37,7 +37,7 @@ It's a safety-first platform built around **five independent services**, each do
 | **Risk-aware routing** | Returns up to 3 routes — *Fastest*, *Balanced*, *Safest* — from a live risk-scored road graph, and only shows the ones that genuinely differ |
 | **Incident reporting** | Citizens report what happened, where and when. Phone numbers, emails, plates and common name/address phrases are redacted, and others only see a rough place and hour. One vote per person |
 | **Trust scoring** | One person can't fake a danger zone: reports count more when independent people confirm them, and less when they are repeated, disputed or from brand-new accounts |
-| **Legal aid assistant** | A RAG-based chatbot that retrieves relevant legal provisions (hybrid dense + keyword search) and answers safety-law questions |
+| **Legal aid assistant** | Finds the Indian laws that fit a situation, explains them in plain words and shows the exact wording. Urgent messages get helpline numbers first |
 | **Harassment detection** | Classifies chat/text messages for sexual harassment, threats, stalking, doxxing — via LLM with a regex-based offline fallback |
 | **Live risk heatmap** | City-wide danger zones scored on an H3 hexagon grid, pushed to the frontend in real time over WebSockets |
 | **SOS** | One tap to call 112 or open a WhatsApp message to your guardian with your location. It doesn't contact anyone automatically |
@@ -62,7 +62,7 @@ flowchart TB
     end
 
     subgraph Data["Data layer"]
-        PG[("PostgreSQL + PostGIS<br/>users, incidents, risk cells, legal docs")]
+        PG[("PostgreSQL + PostGIS<br/>users, incidents, risk cells")]
         RD[("Redis<br/>incident stream · pub/sub · rate-limit counters")]
         GRAPH[["surat_drive.graphml<br/>in-memory road network"]]
     end
@@ -210,6 +210,24 @@ sequenceDiagram
 
 ---
 
+## How the legal assistant avoids making things up
+
+- **The laws are quotes.** The 26 sections in `app/laws.py` were checked against the published Acts, and use the 2023 criminal codes with the old IPC numbers alongside.
+- **Urgent messages skip the AI.** Fixed rules spot danger and self-harm, and answer at once with 112, 181 or 14416.
+- **It can say "I don't know".** Unrelated questions get no law instead of the least bad match.
+- **AI answers are checked.** If a reply names a section it wasn't given, or Groq is down, a plain answer built from the law itself is used.
+
+Measured on 19 questions written after the search was designed (`tests/questions.py`):
+
+| | Before | Now |
+|---|---|---|
+| Right law in the top 3 | 6 of 13 | 12 of 13 |
+| Unrelated questions refused | 0 of 6 | 6 of 6 |
+
+It is a small set written by the developers, so treat it as a regression check rather than proof of accuracy. The assistant gives general information, not legal advice.
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -220,7 +238,7 @@ sequenceDiagram
 | Spatial indexing | Uber H3 hexagonal grid (resolutions 7 & 8) |
 | Risk modeling | NumPy-based kernel density estimation |
 | Legal RAG | `sentence-transformers` (MiniLM), hybrid dense + sparse retrieval |
-| Harassment NLP | Groq-hosted LLaMA 3.3-70B, with an offline regex fallback |
+| Harassment NLP | Groq-hosted LLM (`GROQ_MODEL`), with an offline regex fallback |
 | Database | PostgreSQL + PostGIS |
 | Cache / streams | Redis (Streams for incident ingestion, Pub/Sub for live heatmap pushes) |
 | Auth | JWT access + rotating refresh tokens, OTP password reset by email |
@@ -323,10 +341,10 @@ npm run dev
 
 ### Running the tests
 
-The api-gateway tests, the reporting service's API tests and the routing engine's live-update tests need a Postgres and a Redis. They work in a temporary schema and only touch their own Redis keys.
+The api-gateway tests, the reporting service's API tests and the routing engine's live-update tests need a Postgres and a Redis. The legal assistant's tests need neither, apart from one rate limit test that needs Redis. They work in a temporary schema and only touch their own Redis keys.
 
 ```bash
-cd services/routing-engine   # or services/api-gateway, services/reporting-service
+cd services/routing-engine   # or services/api-gateway, services/reporting-service, services/legal-ai-service
 pip install -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://user:password@localhost:5432/dbname TEST_REDIS_URL=redis://localhost:6379 pytest
 ```
