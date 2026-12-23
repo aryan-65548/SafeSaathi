@@ -4,6 +4,10 @@ from sqlalchemy import text
 
 from app.time_buckets import TIME_BUCKETS
 
+# Scores below this mean no recent incident within about 1.5 km (3 kernel bandwidths).
+# The graph reaches far beyond the city, so thousands of cells are this low.
+MIN_MEANINGFUL_SCORE = 0.01
+
 
 def load_risk_lookup(engine):
     with engine.connect() as conn:
@@ -43,8 +47,10 @@ class RiskIndex:
         # single outlier cell (e.g. repeated test pokes at one coordinate)
         # would otherwise dominate the denominator and flatten every other
         # cell's relative risk toward zero. Anything above the cap clips to 1.0.
+        # Near-zero cells are left out: counting them drags the cap so low
+        # that a third of the city's roads end up at maximum risk.
         for b in TIME_BUCKETS:
-            scores = [s[b] for s in risk_lookup.values() if s.get(b, 0.0) > 0]
+            scores = [s[b] for s in risk_lookup.values() if s.get(b, 0.0) >= MIN_MEANINGFUL_SCORE]
             self._caps[b] = float(np.percentile(scores, 95)) if scores else 1.0
 
         for cell in self._cells:
