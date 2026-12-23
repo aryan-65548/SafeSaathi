@@ -15,12 +15,23 @@ interface Message {
 
 interface Citation {
   section_code: string;
+  formerly: string | null;
   title: string;
+  summary: string;
   content: string;
   source: string;
   category: string;
-  relevance_score: number;
 }
+
+interface Helpline {
+  name: string;
+  number: string;
+}
+
+const HELPLINES: Helpline[] = [
+  { name: "Emergency", number: "112" },
+  { name: "Women's helpline", number: "181" }
+];
 
 const LEGAL_API = process.env.NEXT_PUBLIC_LEGAL_API || "http://localhost:8004";
 
@@ -34,15 +45,17 @@ export default function LegalPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [citations, setCitations] = useState<Citation[]>([]);
+  const [helplines, setHelplines] = useState<Helpline[]>(HELPLINES);
+  const [urgent, setUrgent] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Suggestions for quick entry
   const suggestions = [
-    "What constitutes stalking under BNS?",
+    "Someone keeps following and messaging me. Is that a crime?",
     "My supervisor is harassing me at work, what POSH Act rules apply?",
-    "How can I file an FIR for eve-teasing or verbal abuse?",
-    "What is Section 354 IPC for outraging modesty?"
+    "मेरे पति मुझे मारते हैं, मैं क्या करूं?",
+    "The police refused to take my complaint. What can I do?"
   ];
 
   // Auth Guard
@@ -76,19 +89,24 @@ export default function LegalPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: textToSend,
-          history: messages
+          history: messages.slice(-10)
         })
       });
 
       if (!res.ok) {
-        throw new Error("Failed to generate a legal advice response.");
+        const problem = await res.json().catch(() => null);
+        throw new Error(
+          typeof problem?.detail === "string" ? problem.detail
+            : res.status === 422 ? "That message is too long. Please shorten it."
+            : "The legal assistant isn't available right now. In danger, call 112."
+        );
       }
 
       const data = await res.json();
       setMessages(prev => [...prev, { role: "assistant", content: data.answer }]);
-      if (data.citations) {
-        setCitations(data.citations);
-      }
+      setCitations(data.citations);
+      setHelplines(data.helplines);
+      setUrgent(Boolean(data.urgent));
     } catch (err: any) {
       console.error(err);
       setError(err.message || "An unexpected error occurred while communicating with the Legal assistant.");
@@ -100,6 +118,8 @@ export default function LegalPage() {
   const handleClearChat = () => {
     setMessages([]);
     setCitations([]);
+    setHelplines(HELPLINES);
+    setUrgent(false);
     setError("");
   };
 
@@ -128,7 +148,7 @@ export default function LegalPage() {
         </Link>
         <div className="flex items-center gap-1.5 text-xs text-blue-400 font-bold bg-blue-500/10 border border-blue-500/20 rounded-full px-3 py-1">
           <Cpu className="w-3.5 h-3.5" />
-          <span>Suraksha Saathi Legal AI (Groq + Hybrid RAG)</span>
+          <span>SafeSaathi Legal Assistant</span>
         </div>
       </div>
 
@@ -164,9 +184,9 @@ export default function LegalPage() {
                   <Scale className="w-10 h-10" />
                 </div>
                 <div className="max-w-md">
-                  <h3 className="text-base font-bold text-white mb-2">Legal RAG Chat Room</h3>
+                  <h3 className="text-base font-bold text-white mb-2">What happened?</h3>
                   <p className="text-xs text-slate-400 leading-relaxed mb-6">
-                    Explain your situation in simple words. Our Hybrid RAG system will locate related safety regulations and summarize them using a Groq-powered assistant.
+                    Explain it in simple words. You will see the laws that may apply and what to do next. Messages may be processed by an AI service (Groq), so leave out names and addresses.
                   </p>
                 </div>
 
@@ -220,7 +240,7 @@ export default function LegalPage() {
                 </div>
                 <div className="flex items-center gap-2 p-3 bg-slate-950/30 border border-slate-850 rounded-2xl rounded-tl-none text-xs text-slate-500 font-bold">
                   <Loader className="w-3.5 h-3.5 animate-spin text-blue-500" />
-                  <span>Retrieving legal codes and generating answer...</span>
+                  <span>Looking up the law...</span>
                 </div>
               </div>
             )}
@@ -234,20 +254,43 @@ export default function LegalPage() {
             <div ref={messagesEndRef} />
           </div>
 
+          {/* Helplines: always one tap away */}
+          <div
+            role={urgent ? "alert" : undefined}
+            className={`px-4 pt-3 border-t flex flex-wrap items-center gap-2 text-[11px] font-bold ${
+              urgent ? "bg-red-500/15 border-red-500/40 text-red-200 pb-1" : "bg-slate-950/40 border-slate-800/60 text-slate-400"
+            }`}
+          >
+            <span>{urgent ? "Get help now:" : "In danger?"}</span>
+            {helplines.map(h => (
+              <a
+                key={h.number}
+                href={`tel:${h.number}`}
+                className={`px-2.5 py-1 rounded-full border ${
+                  urgent ? "bg-red-600 border-red-500 text-white" : "border-slate-700 text-slate-300 hover:text-white"
+                }`}
+              >
+                {h.number} · {h.name}
+              </a>
+            ))}
+          </div>
+
           {/* Form Input */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSend(input);
             }}
-            className="p-4 bg-slate-950/40 border-t border-slate-800/60 flex items-center gap-2"
+            className="p-4 pt-2 bg-slate-950/40 flex items-center gap-2"
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={sending}
-              placeholder="Ask a legal query (e.g. BNS stalking laws)..."
+              placeholder="Ask in English, हिन्दी or ગુજરાતી..."
+              aria-label="Your question"
+              maxLength={2000}
               className="flex-1 px-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500 transition-all"
             />
             <button
@@ -264,20 +307,20 @@ export default function LegalPage() {
         <div className="lg:col-span-4 bg-slate-900/40 backdrop-blur-xl border border-slate-800/80 rounded-2xl shadow-xl p-5 flex flex-col max-h-[800px] overflow-hidden">
           <div className="flex items-center gap-2 border-b border-slate-800/60 pb-3 mb-4 shrink-0">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-black text-white">Retrieved Legal Citations</h3>
+            <h3 className="text-sm font-black text-white">Laws That May Apply</h3>
           </div>
 
           {citations.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-4 border border-dashed border-slate-850 rounded-xl bg-slate-950/20">
               <Scale className="w-8 h-8 text-slate-700 mb-2.5" />
               <p className="text-[10px] text-slate-500 leading-normal font-bold">
-                No citations matched yet.<br />Ask a query to perform RAG lookups.
+                {messages.length ? "No law here matches that question." : "Laws related to your question appear here."}
               </p>
             </div>
           ) : (
             <div className="flex-1 overflow-y-auto space-y-4 pr-1">
               <div className="text-[9px] font-bold text-slate-500 tracking-wider uppercase mb-1">
-                Matched Laws ({citations.length})
+                Closest matches first. Not legal advice.
               </div>
               {citations.map((cit, idx) => (
                 <div
@@ -289,20 +332,20 @@ export default function LegalPage() {
                     <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-blue-600/10 text-blue-400 border border-blue-500/10 capitalize">
                       {cit.category}
                     </span>
-                    <span className="text-[8px] font-bold text-emerald-400 bg-emerald-500/5 border border-emerald-500/10 px-1.5 py-0.5 rounded">
-                      Match: {(cit.relevance_score * 100).toFixed(0)}%
-                    </span>
                   </div>
 
                   <h4 className="text-[11px] font-black text-white group-hover:text-blue-400 transition-colors">
                     {cit.section_code}
+                    {cit.formerly && <span className="font-semibold text-slate-500"> (was {cit.formerly})</span>}
                   </h4>
                   <div className="text-[10px] font-bold text-slate-300 leading-snug">
                     {cit.title}
                   </div>
-                  <p className="text-[9px] text-slate-500 leading-relaxed italic border-t border-slate-900 pt-2 font-mono">
-                    "{cit.content.length > 180 ? `${cit.content.slice(0, 180)}...` : cit.content}"
-                  </p>
+                  <p className="text-[10px] text-slate-300 leading-relaxed">{cit.summary}</p>
+                  <details className="text-[10px] text-slate-500 leading-relaxed">
+                    <summary className="cursor-pointer font-bold hover:text-slate-300">Wording of the law</summary>
+                    <p className="pt-1.5">{cit.content}</p>
+                  </details>
                   <div className="flex items-center gap-1 text-[8px] text-slate-500 font-bold uppercase tracking-wider">
                     <span>Source: {cit.source}</span>
                   </div>
