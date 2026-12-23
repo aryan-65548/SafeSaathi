@@ -1,5 +1,7 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from redis import RedisError
 from sqlalchemy import text
 
 from app.config import settings
@@ -20,6 +22,12 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+
+
+@app.exception_handler(RedisError)
+def redis_unavailable(request: Request, exc: RedisError):
+    # Only password reset needs Redis to work at all
+    return JSONResponse({"detail": "Temporarily unavailable, please try again shortly"}, status_code=503)
 
 
 @app.get("/healthz")
