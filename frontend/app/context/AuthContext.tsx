@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 
 interface User {
@@ -19,7 +19,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   signup: (email: string, password: string) => Promise<void>;
   logout: () => void;
-  updateAccessToken: (token: string) => void;
+  updateAccessToken: (token: string) => Promise<void>;
   apiFetch: (url: string, options?: RequestInit) => Promise<Response>;
 }
 
@@ -43,6 +43,23 @@ function decodeJwt(token: string): any {
   }
 }
 
+// The guardian's details are kept on this device only, so SOS works offline
+const GUARDIAN_KEY = "guardian";
+
+function userFromToken(token: string): User | null {
+  const decoded: User | null = decodeJwt(token);
+  if (!decoded) return null;
+  try {
+    const guardian = JSON.parse(localStorage.getItem(GUARDIAN_KEY) || "null");
+    if (guardian?.sub === decoded.sub) {
+      return { ...decoded, angel_name: guardian.angel_name, angel_phone: guardian.angel_phone };
+    }
+  } catch {
+    // Unreadable copy: it is replaced the next time the profile loads
+  }
+  return decoded;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -50,84 +67,107 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  const refreshing = useRef<Promise<string | null> | null>(null);
+
   // Clear all auth state and redirect
   const logout = useCallback(() => {
     localStorage.removeItem("accessToken");
     localStorage.removeItem("refreshToken");
+    localStorage.removeItem(GUARDIAN_KEY);
     setAccessToken(null);
     setUser(null);
     router.push("/login");
   }, [router]);
 
-  // Load tokens from localStorage on mount
+  // Start using an access token, then load the details it doesn't contain
+  const applyAccessToken = useCallback(async (token: string) => {
+    localStorage.setItem("accessToken", token);
+    setAccessToken(token);
+    setUser(userFromToken(token));
+    try {
+      const res = await fetch(`${GATEWAY_API}/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
+      // Skip the result if the user logged out or switched account meanwhile
+      if (!res.ok || localStorage.getItem("accessToken") !== token) return;
+      const { id, name, angel_name, angel_phone } = await res.json();
+      localStorage.setItem(GUARDIAN_KEY, JSON.stringify({ sub: String(id), angel_name, angel_phone }));
+      setUser((current) => (current?.sub === String(id) ? { ...current, name, angel_name, angel_phone } : current));
+    } catch (err) {
+      console.error("Could not load the profile, using the saved copy:", err);
+    }
+  }, []);
+
+  // Returns a new access token, or null. Logs out only if the server refuses
+  // the session, not when the network or server is down.
+  const refreshTokens = useCallback((): Promise<string | null> => {
+    const run = async () => {
+      const refreshToken = localStorage.getItem("refreshToken");
+      if (!refreshToken) {
+        logout();
+        return null;
+      }
+      try {
+        const res = await fetch(`${GATEWAY_API}/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (res.status === 401) {
+          logout();
+          return null;
+        }
+        if (!res.ok) throw new Error(`Refresh failed with status ${res.status}`);
+
+        const data = await res.json();
+        localStorage.setItem("refreshToken", data.refresh_token);
+        applyAccessToken(data.access_token);
+        return data.access_token as string;
+      } catch (err) {
+        console.error("Token refresh failed:", err);
+        return null;
+      }
+    };
+    // Requests that need a new token at the same time share one refresh
+    refreshing.current ??= run().finally(() => { refreshing.current = null; });
+    return refreshing.current;
+  }, [logout, applyAccessToken]);
+
+  // Restore the session on mount
   useEffect(() => {
-    const loadTokens = () => {
+    const restore = async () => {
       const token = localStorage.getItem("accessToken");
-      if (token) {
-        const decoded = decodeJwt(token);
-        if (decoded && decoded.exp * 1000 > Date.now()) {
+      const saved = token ? userFromToken(token) : null;
+      if (token && saved && saved.exp * 1000 > Date.now()) {
+        applyAccessToken(token);
+      } else if (localStorage.getItem("refreshToken")) {
+        const renewed = await refreshTokens();
+        // Offline: keep the user signed in, so SOS and the guardian's number stay available
+        if (!renewed && token && saved && localStorage.getItem("refreshToken")) {
           setAccessToken(token);
-          setUser(decoded);
-        } else {
-          // Token expired, clean up
-          localStorage.removeItem("accessToken");
+          setUser(saved);
         }
       }
       setLoading(false);
     };
-    loadTokens();
-  }, []);
+    restore();
+  }, [applyAccessToken, refreshTokens]);
 
-  // Perform token refresh
-  const refreshTokens = useCallback(async (): Promise<string | null> => {
-    const rToken = localStorage.getItem("refreshToken");
-    if (!rToken) {
-      logout();
-      return null;
-    }
-
-    try {
-      const res = await fetch(`${GATEWAY_API}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: rToken }),
-      });
-
-      if (!res.ok) {
-        throw new Error("Refresh failed");
-      }
-
-      const data = await res.json();
-      localStorage.setItem("accessToken", data.access_token);
-      localStorage.setItem("refreshToken", data.refresh_token);
-      setAccessToken(data.access_token);
-      
-      const decoded = decodeJwt(data.access_token);
-      setUser(decoded);
-      return data.access_token;
-    } catch (err) {
-      console.error("Token refresh failed:", err);
-      logout();
-      return null;
-    }
-  }, [logout]);
-
-  // Check token expiration periodically and auto-refresh
+  // Refresh 2 minutes before expiry, and keep trying if that fails
   useEffect(() => {
-    if (!accessToken) return;
-
-    const decoded = decodeJwt(accessToken);
+    const decoded = accessToken ? decodeJwt(accessToken) : null;
     if (!decoded) return;
 
-    // Refresh 2 minutes before expiry
-    const timeUntilExpiry = decoded.exp * 1000 - Date.now();
-    const refreshTime = Math.max(0, timeUntilExpiry - 2 * 60 * 1000);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const token = await refreshTokens();
+      if (!token && !stopped) timer = setTimeout(refresh, 30 * 1000);
+    };
+    timer = setTimeout(refresh, Math.max(0, decoded.exp * 1000 - Date.now() - 2 * 60 * 1000));
 
-    const timer = setTimeout(() => {
-      refreshTokens();
-    }, refreshTime);
-
-    return () => clearTimeout(timer);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [accessToken, refreshTokens]);
 
   // Authentication guards
@@ -157,12 +197,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const data = await res.json();
-    localStorage.setItem("accessToken", data.access_token);
     localStorage.setItem("refreshToken", data.refresh_token);
-    setAccessToken(data.access_token);
-    
-    const decoded = decodeJwt(data.access_token);
-    setUser(decoded);
+    applyAccessToken(data.access_token);
     router.push("/");
   };
 
@@ -211,15 +247,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return response;
   }, [accessToken, refreshTokens]);
 
-  const updateAccessToken = useCallback((token: string) => {
-    localStorage.setItem("accessToken", token);
-    setAccessToken(token);
-    const decoded = decodeJwt(token);
-    setUser(decoded);
-  }, []);
-
   return (
-    <AuthContext.Provider value={{ user, accessToken, loading, login, signup, logout, updateAccessToken, apiFetch }}>
+    <AuthContext.Provider value={{ user, accessToken, loading, login, signup, logout, updateAccessToken: applyAccessToken, apiFetch }}>
       {children}
     </AuthContext.Provider>
   );

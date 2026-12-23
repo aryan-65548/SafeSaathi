@@ -56,7 +56,7 @@ export default function LoginPage() {
         throw new Error(errData.detail || "Failed to send reset code.");
       }
       setResetStep(2);
-      setResetMessage("Verification OTP code has been logged to your console/Gmail.");
+      setResetMessage("If this email is registered, we have sent it a verification code.");
     } catch (err: any) {
       setResetError(err.message || "Error requesting OTP");
     } finally {

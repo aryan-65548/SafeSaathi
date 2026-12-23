@@ -54,7 +54,6 @@ export default function DashboardPage() {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
-          name: user?.name || "",
           angel_name: tempAngelName.trim(),
           angel_phone: tempAngelPhone.trim()
         })
@@ -64,7 +63,7 @@ export default function DashboardPage() {
         throw new Error(errData.detail || "Failed to update Protection Angel details");
       }
       const data = await res.json();
-      updateAccessToken(data.access_token);
+      await updateAccessToken(data.access_token);
       setIsEditingAngel(false);
     } catch (err: any) {
       setAngelError(err.message || "Error saving details");
@@ -88,7 +87,7 @@ export default function DashboardPage() {
         throw new Error(errData.detail || "Failed to update profile name");
       }
       const data = await res.json();
-      updateAccessToken(data.access_token);
+      await updateAccessToken(data.access_token);
       setIsEditingName(false);
     } catch (err: any) {
       setNameError(err.message || "Error saving name");
