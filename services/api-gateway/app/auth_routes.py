@@ -8,7 +8,7 @@ from email.mime.text import MIMEText
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import create_engine, func, text
+from sqlalchemy import create_engine, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker, Session
 from app.rate_limit import rate_limiter, _redis_client
@@ -30,16 +30,6 @@ OTP_TTL_SECONDS = 10 * 60
 MAX_OTP_ATTEMPTS = 5
 MAX_OTPS_PER_HOUR = 5  # per email, so asking for new codes doesn't give unlimited guesses
 
-# Auto-apply database migration to add 'name' / 'angel' columns
-try:
-    with engine.connect() as conn:
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS name VARCHAR(255)"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS angel_name VARCHAR(255)"))
-        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS angel_phone VARCHAR(255)"))
-        conn.commit()
-    print("Database migrations applied successfully for User Name and Angel details.")
-except Exception as e:
-    print(f"Error executing auth database migration: {e}")
 
 def send_otp_email(email: str, otp_code: str):
     smtp_host = settings.smtp_host
