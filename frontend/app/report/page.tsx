@@ -177,7 +177,11 @@ export default function ReportPage() {
         fetchIncidents();
       } else {
         const errData = await res.json().catch(() => ({}));
-        setSubmitError(errData.detail || "Failed to submit incident report");
+        // Validation problems arrive as a list
+        const detail = Array.isArray(errData.detail)
+          ? errData.detail.map((d: { msg: string }) => d.msg.replace("Value error, ", "")).join(". ")
+          : errData.detail;
+        setSubmitError(detail || "Failed to submit incident report");
       }
     } catch (err) {
       console.error("Error submitting report:", err);
@@ -330,6 +334,7 @@ export default function ReportPage() {
                 <textarea
                   className="w-full h-32 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500 transition-all duration-200 resize-none"
                   placeholder="Describe what occurred. PII such as email addresses, phone numbers, and names will be redacted automatically..."
+                  maxLength={5000}
                   value={rawText}
                   onChange={e => setRawText(e.target.value)}
                 />

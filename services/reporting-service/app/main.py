@@ -1,8 +1,9 @@
+import re
 from datetime import datetime
 from typing import Literal, Optional
 from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 import redis
@@ -47,11 +48,20 @@ Category = Literal[tuple(CATEGORIES)]
 
 # Pydantic schemas
 class IncidentReportCreate(BaseModel):
-    raw_text: str
-    lat: float
-    lon: float
+    raw_text: str = Field(max_length=5000)
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
     anonymous: bool = True
     category: Optional[Category] = None  # the reporter's own choice; detected from the text if left out
+
+    @field_validator("raw_text")
+    @classmethod
+    def clean_text(cls, value):
+        # Invisible control characters break the database and PDF export
+        value = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", value).strip()
+        if not value:
+            raise ValueError("Please describe what happened")
+        return value
 
 def redacted_view(report: IncidentReportModel):
     """

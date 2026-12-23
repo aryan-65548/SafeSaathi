@@ -68,3 +68,19 @@ def test_the_reporters_category_wins(api):
     # Details in the text still count
     assert api.report("He had a knife", category="theft").json()["severity"] == 5
     assert api.report(story, category="nonsense").status_code == 422
+
+
+# Validation
+
+@pytest.mark.parametrize("bad", [
+    {"raw_text": "   "}, {"raw_text": "x" * 5001}, {"lat": 999}, {"lon": -181}, {"lat": "NaN"}, {"lat": "Infinity"},
+])
+def test_invalid_reports_are_refused(api, bad):
+    assert api.report(**bad).status_code == 422
+    assert api.client.get("/incidents").json() == []
+
+
+def test_control_characters_are_removed(api):
+    report = api.report("He \x00shouted\x07\nat me").json()
+    assert report["redacted_text"] == "He  shouted \nat me"
+    assert api.pdf(report["id"]).status_code == 200
