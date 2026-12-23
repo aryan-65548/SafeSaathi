@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 import redis
 
+from app.config import settings
 from app.models import IncidentReportModel, OutboxEvent, ReportVote
 from app.outbox import SessionLocal, publish_pending, r_client, retry_until
 from app.reporter import is_established, reporter_fields
@@ -27,9 +28,9 @@ app = FastAPI(title="SafeSaathi Incident Reporting Service", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
