@@ -1,28 +1,38 @@
 import os
 import sys
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import json
 import time
+from datetime import datetime, timezone
+
 import h3
 import numpy as np
 import redis
 from sqlalchemy import create_engine, text
+
 from app.config import settings
-from app.time_buckets import TIME_BUCKETS, CROSS_BUCKET_WEIGHT, get_bucket
-from datetime import datetime
+from app.live_risk import UPDATES_CHANNEL
+from app.time_buckets import CROSS_BUCKET_WEIGHT, TIME_BUCKETS, get_bucket
 
 STREAM = "incident_reports"
+DEAD_LETTER_STREAM = "incident_reports_dead"
 GROUP = "risk_workers"
 CONSUMER = "worker-1"
-PUBSUB_CHANNEL = "heatmap_updates"
 
 BANDWIDTH_M = 500.0
 RING_K = 2  # how many H3 rings outward to recompute (covers ~3x bandwidth at res8)
 QUEUE_DEPTH_WARNING = 500
+RETRY_IDLE_MS = 30_000  # how long a failed message waits before it is retried
+MAX_DELIVERIES = 5
 
 r = redis.from_url(settings.redis_url, decode_responses=True)
 engine = create_engine(settings.database_url)
+
+
+class InvalidReport(ValueError):
+    """The message can never be processed, so retrying it is pointless."""
 
 
 def haversine_m(lat1, lon1, lat2, lon2):
@@ -43,176 +53,185 @@ def ensure_group():
             raise
 
 
-def upsert_cell_delta(conn, h3_index, resolution, delta):
-    existing = conn.execute(
-        text("SELECT risk_score FROM risk_cells WHERE h3_index = :idx"),
-        {"idx": h3_index},
-    ).fetchone()
-    if existing:
-        new_score = existing.risk_score + delta
-        conn.execute(
-            text("UPDATE risk_cells SET risk_score = :s, updated_at = now() WHERE h3_index = :idx"),
-            {"s": new_score, "idx": h3_index},
-        )
-    else:
-        new_score = delta
-        conn.execute(
-            text("""
-                INSERT INTO risk_cells (h3_index, resolution, risk_score, updated_at)
-                VALUES (:idx, :res, :s, now())
-            """),
-            {"idx": h3_index, "res": resolution, "s": new_score},
-        )
-    return new_score
+def parse_report(fields):
+    """Reporting-service sends an ISO `occurred_at`; routing-engine sends an epoch `submitted_at`."""
+    try:
+        lat, lon = float(fields["lat"]), float(fields["lon"])
+        severity = float(fields.get("severity_weight", 1.0))
+        if "occurred_at" in fields:
+            occurred_at = datetime.fromisoformat(fields["occurred_at"])
+            if occurred_at.tzinfo:
+                occurred_at = occurred_at.astimezone(timezone.utc).replace(tzinfo=None)
+        else:
+            occurred_at = datetime.utcfromtimestamp(float(fields["submitted_at"]))
+    except (KeyError, ValueError, OverflowError, OSError) as e:
+        raise InvalidReport(f"malformed report: {e!r}") from e
+
+    # Written so that NaN fails too
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 < severity <= 5):
+        raise InvalidReport(f"out-of-range report: lat={lat} lon={lon} severity={severity}")
+    return lat, lon, severity, occurred_at, fields.get("category")
 
 
-def process_incident(lat, lon, severity_weight):
-    center_cell = h3.latlng_to_cell(lat, lon, 8)
-    affected_cells = h3.grid_disk(center_cell, RING_K)
-
-    updated = []
-    with engine.begin() as conn:
-        for cell in affected_cells:
-            cell_lat, cell_lon = h3.cell_to_latlng(cell)
-            dist_m = haversine_m(cell_lat, cell_lon, lat, lon)
-            kernel = float(np.exp(-(dist_m ** 2) / (2 * BANDWIDTH_M ** 2)))
-            delta = kernel * severity_weight
-            if delta < 1e-4:
-                continue
-            new_score = upsert_cell_delta(conn, cell, 8, delta)
-            updated.append((cell, new_score))
-
-            parent = h3.cell_to_parent(cell, 7)
-            upsert_cell_delta(conn, parent, 7, delta * 0.3)  # smaller weight at coarser resolution
-
-        # Update base_risk on road segments sitting in the touched res8 cells
-        if updated:
-            cell_ids = [c for c, _ in updated]
-            conn.execute(
-                text("""
-                    UPDATE road_segments AS rs
-                    SET base_risk = rc.risk_score
-                    FROM risk_cells AS rc
-                    WHERE rs.h3_res8 = rc.h3_index AND rc.resolution = 8 AND rc.h3_index = ANY(:cells)
-                """),
-                {"cells": cell_ids},
-            )
-
-    for cell, score in updated:
-        boundary = h3.cell_to_boundary(cell)
-        coords = [[lng, lat_] for lat_, lng in boundary]
-        coords.append(coords[0])
-        r.publish(PUBSUB_CHANNEL, json.dumps({
-            "h3_index": cell,
-            "resolution": 8,
-            "risk_score": score,
-            "geometry": {"type": "Polygon", "coordinates": [coords]},
-        }))
-
-    print(f"  Updated {len(updated)} cells from incident at ({lat:.4f}, {lon:.4f})")
-
-def upsert_cell_delta(conn, h3_index, time_bucket, resolution, delta):
-    existing = conn.execute(
-        text("SELECT risk_score FROM risk_cells WHERE h3_index = :idx AND time_bucket = :b"),
-        {"idx": h3_index, "b": time_bucket},
-    ).fetchone()
-    if existing:
-        new_score = existing.risk_score + delta
-        conn.execute(
-            text("UPDATE risk_cells SET risk_score = :s, updated_at = now() WHERE h3_index = :idx AND time_bucket = :b"),
-            {"s": new_score, "idx": h3_index, "b": time_bucket},
-        )
-    else:
-        new_score = delta
-        conn.execute(
-            text("""
-                INSERT INTO risk_cells (h3_index, time_bucket, resolution, risk_score, updated_at)
-                VALUES (:idx, :b, :res, :s, now())
-            """),
-            {"idx": h3_index, "b": time_bucket, "res": resolution, "s": new_score},
-        )
-    return new_score
+def add_to_cell(conn, h3_index, time_bucket, resolution, delta):
+    conn.execute(
+        text("""
+            INSERT INTO risk_cells (h3_index, time_bucket, resolution, risk_score, updated_at)
+            VALUES (:idx, :b, :res, :delta, now())
+            ON CONFLICT (h3_index, time_bucket) DO UPDATE
+            SET risk_score = risk_cells.risk_score + EXCLUDED.risk_score, updated_at = now()
+        """),
+        {"idx": h3_index, "b": time_bucket, "res": resolution, "delta": delta},
+    )
 
 
-def process_incident(lat, lon, severity_weight, occurred_at):
-    center_cell = h3.latlng_to_cell(lat, lon, 8)
-    affected_cells = h3.grid_disk(center_cell, RING_K)
+def record_incident(source_id, lat, lon, severity_weight, occurred_at, category=None):
+    """
+    Saves the incident and raises nearby risk scores in one transaction.
+    Returns False, changing nothing, if this message was already recorded.
+    """
     incident_bucket = get_bucket(occurred_at)
 
-    updated = []
     with engine.begin() as conn:
-        for cell in affected_cells:
+        inserted = conn.execute(
+            text("""
+                INSERT INTO historical_incidents (source_id, lat, lon, occurred_at, category, severity_weight)
+                VALUES (:source_id, :lat, :lon, :occurred_at, :category, :severity)
+                ON CONFLICT (source_id) DO NOTHING
+                RETURNING id
+            """),
+            {"source_id": source_id, "lat": lat, "lon": lon, "occurred_at": occurred_at,
+             "category": category, "severity": severity_weight},
+        ).fetchone()
+        if inserted is None:
+            return False
+
+        cells = affected_cells(lat, lon)
+        for cell in cells:
             cell_lat, cell_lon = h3.cell_to_latlng(cell)
             dist_m = haversine_m(cell_lat, cell_lon, lat, lon)
             kernel = float(np.exp(-(dist_m ** 2) / (2 * BANDWIDTH_M ** 2)))
-            if kernel < 1e-4:
-                continue
-
+            parent = h3.cell_to_parent(cell, 7)
             for bucket in TIME_BUCKETS:
                 weight = 1.0 if bucket == incident_bucket else CROSS_BUCKET_WEIGHT
                 delta = kernel * severity_weight * weight
-                new_score = upsert_cell_delta(conn, cell, bucket, 8, delta)
-                if bucket == incident_bucket:
-                    updated.append((cell, new_score))
+                add_to_cell(conn, cell, bucket, 8, delta)
+                add_to_cell(conn, parent, bucket, 7, delta * 0.3)  # smaller weight at coarser resolution
 
-                parent = h3.cell_to_parent(cell, 7)
-                upsert_cell_delta(conn, parent, bucket, 7, delta * 0.3)
+        conn.execute(
+            text("""
+                UPDATE road_segments AS rs
+                SET base_risk = rc.risk_score
+                FROM risk_cells AS rc
+                WHERE rs.h3_res8 = rc.h3_index AND rc.resolution = 8
+                  AND rc.time_bucket = 'day' AND rc.h3_index = ANY(:cells)
+            """),
+            {"cells": cells},
+        )
+    return True
 
-        if updated:
-            cell_ids = [c for c, _ in updated]
-            conn.execute(
-                text("""
-                    UPDATE road_segments AS rs
-                    SET base_risk = rc.risk_score
-                    FROM risk_cells AS rc
-                    WHERE rs.h3_res8 = rc.h3_index AND rc.resolution = 8
-                      AND rc.time_bucket = 'day' AND rc.h3_index = ANY(:cells)
-                """),
-                {"cells": cell_ids},
-            )
 
-    for cell, score in updated:
-        boundary = h3.cell_to_boundary(cell)
-        coords = [[lng, lat_] for lat_, lng in boundary]
-        coords.append(coords[0])
-        r.publish(PUBSUB_CHANNEL, json.dumps({
-            "h3_index": cell,
-            "resolution": 8,
-            "time_bucket": incident_bucket,
-            "risk_score": score,
-            "geometry": {"type": "Polygon", "coordinates": [coords]},
-        }))
+def affected_cells(lat, lon):
+    return sorted(h3.grid_disk(h3.latlng_to_cell(lat, lon, 8), RING_K))
 
-    print(f"  Updated {len(updated)} cells (bucket={incident_bucket}) from incident at ({lat:.4f}, {lon:.4f})")
+
+def publish_scores(cells):
+    """
+    Broadcasts the current absolute scores, so receiving an update twice is harmless.
+    `risk_score` is raw (for routing); `heatmap_score` is on the 0-1 scale /heatmap uses.
+    """
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT h3_index, time_bucket, risk_score FROM risk_cells
+                WHERE resolution = 8 AND h3_index = ANY(:cells)
+            """),
+            {"cells": cells},
+        ).fetchall()
+        max_scores = dict(conn.execute(text(
+            "SELECT time_bucket, MAX(risk_score) FROM risk_cells WHERE resolution = 8 GROUP BY time_bucket"
+        )).fetchall())
+
+    updates = {}
+    for row in rows:
+        if row.h3_index not in updates:
+            coords = [[lng, lat] for lat, lng in h3.cell_to_boundary(row.h3_index)]
+            coords.append(coords[0])
+            updates[row.h3_index] = {
+                "h3_index": row.h3_index,
+                "geometry": {"type": "Polygon", "coordinates": [coords]},
+                "scores": {},
+            }
+        max_score = max_scores[row.time_bucket] or 1.0
+        updates[row.h3_index]["scores"][row.time_bucket] = {
+            "risk_score": row.risk_score,
+            "heatmap_score": round(row.risk_score / max_score, 4),
+        }
+    r.publish(UPDATES_CHANNEL, json.dumps({"cells": list(updates.values())}))
+
+
+def finish(msg_id):
+    # Delete as well as ack: the incident is in Postgres now, and this keeps
+    # XLEN equal to the real backlog.
+    r.xack(STREAM, GROUP, msg_id)
+    r.xdel(STREAM, msg_id)
+
+
+def dead_letter(msg_id, fields, reason):
+    r.xadd(DEAD_LETTER_STREAM, {**fields, "original_id": msg_id, "error": str(reason)[:500]})
+    finish(msg_id)
+    print(f"  DEAD-LETTERED {msg_id}: {reason}")
+
+
+def handle_message(msg_id, fields):
+    try:
+        lat, lon, severity, occurred_at, category = parse_report(fields)
+        is_new = record_incident(msg_id, lat, lon, severity, occurred_at, category)
+        # Also publish for duplicates: the previous attempt may have died
+        # between committing and publishing.
+        publish_scores(affected_cells(lat, lon))
+        finish(msg_id)
+        print(f"  {'Recorded' if is_new else 'Already recorded'} {msg_id}")
+    except InvalidReport as e:
+        dead_letter(msg_id, fields, e)
+    except Exception as e:
+        # Not acked, so retry_stale picks it up again after RETRY_IDLE_MS.
+        print(f"  ERROR processing {msg_id}, will retry: {e}")
+
+
+def retry_stale():
+    """Reprocesses messages that failed earlier or were in flight when a worker died."""
+    stale = r.xpending_range(STREAM, GROUP, min="-", max="+", count=20, idle=RETRY_IDLE_MS)
+    for entry in stale:
+        msg_id = entry["message_id"]
+        for _, fields in r.xclaim(STREAM, GROUP, CONSUMER, RETRY_IDLE_MS, [msg_id]):
+            if entry["times_delivered"] >= MAX_DELIVERIES:
+                dead_letter(msg_id, fields, f"failed {entry['times_delivered']} times")
+            else:
+                handle_message(msg_id, fields)
+
+
+def poll_once(block_ms=5000):
+    retry_stale()
+
+    queue_depth = r.xlen(STREAM)
+    if queue_depth > QUEUE_DEPTH_WARNING:
+        print(f"  WARNING: queue depth {queue_depth} exceeds {QUEUE_DEPTH_WARNING}")
+
+    for _, entries in r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=20, block=block_ms) or []:
+        for msg_id, fields in entries:
+            handle_message(msg_id, fields)
 
 
 def run():
     ensure_group()
     print("Worker started. Listening on stream...")
     while True:
-        queue_depth = r.xlen(STREAM)
-        if queue_depth > QUEUE_DEPTH_WARNING:
-            print(f"  WARNING: queue depth {queue_depth} exceeds {QUEUE_DEPTH_WARNING}")
-
-        messages = r.xreadgroup(GROUP, CONSUMER, {STREAM: ">"}, count=20, block=5000)
-        if not messages:
-            continue
-
-        for stream_name, entries in messages:
-            for msg_id, fields in entries:
-                try:
-                    lat = float(fields["lat"])
-                    lon = float(fields["lon"])
-                    severity = float(fields.get("severity_weight", 1.0))
-                    submitted_ts = float(fields.get("submitted_at", time.time()))
-                    occurred_at = datetime.utcfromtimestamp(submitted_ts)
-                    process_incident(lat, lon, severity, occurred_at)
-                    process_incident(lat, lon, severity)
-                    r.xack(STREAM, GROUP, msg_id)
-                except Exception as e:
-                    print(f"  ERROR processing {msg_id}: {e}")
-                    # Deliberately not ACKing on failure — message stays pending
-                    # and can be claimed/retried, rather than silently lost.
+        try:
+            poll_once()
+        except redis.exceptions.RedisError as e:
+            print(f"  Redis error, retrying: {e}")
+            time.sleep(2)
 
 
 if __name__ == "__main__":

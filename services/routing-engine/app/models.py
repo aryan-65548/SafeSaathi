@@ -38,3 +38,4 @@ class HistoricalIncident(Base):
     occurred_at = Column(DateTime, nullable=False)
     category = Column(String, nullable=True)
     severity_weight = Column(Float, nullable=False, default=1.0)
+    source_id = Column(String, nullable=True, unique=True)  # Redis stream ID; NULL for seeded rows

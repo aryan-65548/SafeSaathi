@@ -4,10 +4,12 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import h3
 import numpy as np
+import redis
 from datetime import datetime
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from app.config import settings
+from app.live_risk import RELOAD_CHANNEL
 from app.models import RoadSegment, RiskCell, HistoricalIncident
 from app.time_buckets import TIME_BUCKETS, CROSS_BUCKET_WEIGHT, get_bucket
 
@@ -100,6 +102,7 @@ def score():
     """))
     session.commit()
     session.close()
+    redis.from_url(settings.redis_url).publish(RELOAD_CHANNEL, "rescored")
     print("Bucketed risk scoring complete.")
 
 
