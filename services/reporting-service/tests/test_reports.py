@@ -1,5 +1,6 @@
 import http.server
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -207,3 +208,30 @@ def test_simultaneous_senders_do_not_repeat_messages(api, monkeypatch):
         list(pool.map(lambda _: outbox.publish_pending(), range(6)))
     outbox.publish_pending()
     assert len(api.stream()) == 10
+
+
+# Trust signals for the risk map
+
+def test_worker_can_spot_repeat_reporters_without_their_id(api):
+    api.user = {"user_id": 7654321, "role": "user"}
+    api.report()
+    api.report()
+    api.user = {"user_id": 2, "role": "user", "account_created": time.time() - 3600}
+    api.report()
+    first, second, other = api.stream()
+    assert first["reporter"] == second["reporter"] != other["reporter"]
+    assert "7654321" not in str(first)
+    assert (first["established"], other["established"]) == ("1", "0")
+
+
+def test_votes_reach_the_worker_but_not_from_new_accounts(api):
+    report_id = api.report().json()["id"]
+    vote(api, report_id, "upvote", user_id=2)
+    vote(api, report_id, "upvote", user_id=2)  # no change, so no message
+    api.user = {"user_id": 3, "role": "user", "account_created": time.time()}
+    shown = api.client.post(f"/incidents/{report_id}/downvote").json()
+    assert (shown["upvotes"], shown["downvotes"]) == (1, 1)
+
+    votes = [m for m in api.stream() if m.get("type") == "votes"]
+    assert [(m["upvotes"], m["downvotes"]) for m in votes] == [("1", "0"), ("1", "0")]
+    assert votes[0]["source_id"] == f"report-{report_id}"

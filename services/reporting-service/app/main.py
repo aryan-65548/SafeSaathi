@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models import IncidentReportModel, OutboxEvent, ReportVote
 from app.outbox import SessionLocal, publish_pending, retry_until
+from app.reporter import is_established, reporter_fields
 from app.token_verify import get_current_user
 from app.nlp_engine import CATEGORIES, redact_pii, classify_incident, extract_timeline
 from app.pdf import build_report_pdf
@@ -133,6 +134,7 @@ def report_incident(
         "category": nlp_results["category"],
         "severity_weight": str(float(nlp_results["severity"])),
         "occurred_at": occurred_at.isoformat(),
+        **reporter_fields(user_payload),
     }))
     db.commit()
     background.add_task(publish_pending)
@@ -193,8 +195,9 @@ def list_incidents(
         })
     return response_list
 
-def cast_vote(db: Session, incident_id: int, user_id: int, value: int):
+def cast_vote(db: Session, background: BackgroundTasks, incident_id: int, user: dict, value: int):
     """One vote per person: repeating it changes nothing, and the opposite vote replaces it."""
+    user_id = user["user_id"]
     # Locked so simultaneous votes can't miscount
     report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).with_for_update().first()
     if not report:
@@ -206,28 +209,42 @@ def cast_vote(db: Session, incident_id: int, user_id: int, value: int):
     previous = vote.value if vote else 0
     if vote:
         vote.value = value
+        vote.established = is_established(user)
     else:
-        db.add(ReportVote(report_id=incident_id, user_id=user_id, value=value))
+        db.add(ReportVote(report_id=incident_id, user_id=user_id, value=value, established=is_established(user)))
     report.upvotes += (value == 1) - (previous == 1)
     report.downvotes += (value == -1) - (previous == -1)
+
+    if value != previous:
+        db.flush()
+        counted = [v for (v,) in db.query(ReportVote.value).filter_by(report_id=incident_id, established=True)]
+        db.add(OutboxEvent(payload={
+            "type": "votes",
+            "source_id": f"report-{incident_id}",
+            "upvotes": str(counted.count(1)),
+            "downvotes": str(counted.count(-1)),
+        }))
+        background.add_task(publish_pending)
     db.commit()
     return {"id": report.id, "upvotes": report.upvotes, "downvotes": report.downvotes, "my_vote": value}
 
 @app.post("/incidents/{incident_id}/upvote")
 def upvote_incident(
     incident_id: int,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user_payload: dict = Depends(get_current_user)
 ):
-    return cast_vote(db, incident_id, user_payload["user_id"], 1)
+    return cast_vote(db, background, incident_id, user_payload, 1)
 
 @app.post("/incidents/{incident_id}/downvote")
 def downvote_incident(
     incident_id: int,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user_payload: dict = Depends(get_current_user)
 ):
-    return cast_vote(db, incident_id, user_payload["user_id"], -1)
+    return cast_vote(db, background, incident_id, user_payload, -1)
 
 @app.get("/incidents/{incident_id}/pdf")
 def get_incident_pdf(

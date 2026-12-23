@@ -50,7 +50,7 @@ def score():
 
     inc_lat = np.array([i.lat for i in incidents])
     inc_lon = np.array([i.lon for i in incidents])
-    inc_decay_weight = np.array([i.severity_weight * decay(i.occurred_at, now) for i in incidents])
+    inc_decay_weight = np.array([i.severity_weight * i.trust * decay(i.occurred_at, now) for i in incidents])
     inc_bucket = np.array([get_bucket(i.occurred_at) for i in incidents])
 
     res8_cells = sorted({

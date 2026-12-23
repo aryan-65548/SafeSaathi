@@ -34,6 +34,7 @@ class ReportVote(Base):
     report_id = Column(Integer, ForeignKey("incident_reports_service.id", ondelete="CASCADE"), primary_key=True)
     user_id = Column(Integer, primary_key=True)
     value = Column(SmallInteger, nullable=False)  # 1 or -1
+    established = Column(Boolean, default=True, nullable=False)  # see reporter.is_established
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 

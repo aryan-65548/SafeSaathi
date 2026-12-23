@@ -19,6 +19,7 @@ from app.config import settings
 from app.graph_loader import load_surat_graph
 from app.heatmap import get_heatmap_geojson
 from app.live_risk import UPDATES_CHANNEL, follow_risk_updates
+from app.reporter import reporter_fields
 from app.risk_lookup import RiskIndex, load_risk_lookup
 from app.routing import (
     RouteSearch,
@@ -162,6 +163,7 @@ def report_incident(incident: IncidentReport, user: dict = Depends(get_current_u
         "category": incident.category,
         "severity_weight": incident.severity_weight,
         "submitted_at": time.time(),
+        **reporter_fields(user),
     })
     return {"status": "queued"}
 

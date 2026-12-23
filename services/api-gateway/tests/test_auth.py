@@ -1,3 +1,4 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -191,3 +192,8 @@ def test_only_configured_websites_may_call_the_api(api, origin, allowed):
 def test_health(api):
     assert api.client.get("/healthz").status_code == 200
     assert api.client.get("/healthz/db").status_code == 200
+
+
+def test_token_says_when_the_account_was_created(api, email):
+    created = jwt.get_unverified_claims(api.login(email).json()["access_token"])["created"]
+    assert abs(time.time() - created) < 60

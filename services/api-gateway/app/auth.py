@@ -1,6 +1,6 @@
 import hashlib
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from jose import jwt
 from passlib.context import CryptContext
@@ -30,6 +30,7 @@ def create_access_token(user: User) -> str:
         "email": user.email,
         "name": user.name or "",
         "role": user.role,
+        "created": int(user.created_at.replace(tzinfo=timezone.utc).timestamp()),  # used to weigh reports
         "exp": datetime.utcnow() + timedelta(minutes=settings.access_token_expire_minutes),
         "type": "access",
     }

@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import h3
 import numpy as np
@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, text
 from app.config import settings
 from app.live_risk import UPDATES_CHANNEL
 from app.time_buckets import CROSS_BUCKET_WEIGHT, TIME_BUCKETS, get_bucket
+from app.trust import MEMORY_DAYS, NEARBY_M, SAME_PERIOD_DAYS, trust_score
 
 STREAM = "incident_reports"
 DEAD_LETTER_STREAM = "incident_reports_dead"
@@ -74,67 +75,140 @@ def parse_report(fields):
     return lat, lon, severity, occurred_at, fields.get("category")
 
 
+def parse_votes(fields):
+    try:
+        source_id, upvotes, downvotes = fields["source_id"], int(fields["upvotes"]), int(fields["downvotes"])
+    except (KeyError, ValueError) as e:
+        raise InvalidReport(f"malformed votes: {e!r}") from e
+    if upvotes < 0 or downvotes < 0:
+        raise InvalidReport("negative vote count")
+    return source_id, upvotes, downvotes
+
+
 def add_to_cell(conn, h3_index, time_bucket, resolution, delta):
     conn.execute(
         text("""
             INSERT INTO risk_cells (h3_index, time_bucket, resolution, risk_score, updated_at)
-            VALUES (:idx, :b, :res, :delta, now())
+            VALUES (:idx, :b, :res, GREATEST(:delta, 0), now())
             ON CONFLICT (h3_index, time_bucket) DO UPDATE
-            SET risk_score = risk_cells.risk_score + EXCLUDED.risk_score, updated_at = now()
+            SET risk_score = GREATEST(risk_cells.risk_score + :delta, 0), updated_at = now()
         """),
         {"idx": h3_index, "b": time_bucket, "res": resolution, "delta": delta},
     )
 
 
-def record_incident(source_id, lat, lon, severity_weight, occurred_at, category=None):
-    """
-    Saves the incident and raises nearby risk scores in one transaction.
-    Returns False, changing nothing, if this message was already recorded.
-    """
-    incident_bucket = get_bucket(occurred_at)
+def change_trust(conn, incident, prior_reports, corroborations, upvotes, downvotes):
+    """Saves an incident's new trust and moves the risk around it by the difference."""
+    trust = trust_score(incident.established, prior_reports, corroborations, upvotes, downvotes)
+    conn.execute(
+        text("""
+            UPDATE historical_incidents SET trust = :trust, prior_reports = :prior,
+                corroborations = :corroborations, upvotes = :up, downvotes = :down
+            WHERE id = :id
+        """),
+        {"trust": trust, "prior": prior_reports, "corroborations": corroborations,
+         "up": upvotes, "down": downvotes, "id": incident.id},
+    )
 
+    change = (trust - incident.trust) * incident.severity_weight * decay(incident.occurred_at)
+    if change == 0:
+        return
+    incident_bucket = get_bucket(incident.occurred_at)
+    cells = affected_cells(incident.lat, incident.lon)
+    for cell in cells:
+        cell_lat, cell_lon = h3.cell_to_latlng(cell)
+        dist_m = haversine_m(cell_lat, cell_lon, incident.lat, incident.lon)
+        kernel = float(np.exp(-(dist_m ** 2) / (2 * BANDWIDTH_M ** 2)))
+        parent = h3.cell_to_parent(cell, 7)
+        for bucket in TIME_BUCKETS:
+            weight = 1.0 if bucket == incident_bucket else CROSS_BUCKET_WEIGHT
+            delta = kernel * change * weight
+            add_to_cell(conn, cell, bucket, 8, delta)
+            add_to_cell(conn, parent, bucket, 7, delta * 0.3)  # smaller weight at coarser resolution
+
+    conn.execute(
+        text("""
+            UPDATE road_segments AS rs
+            SET base_risk = rc.risk_score
+            FROM risk_cells AS rc
+            WHERE rs.h3_res8 = rc.h3_index AND rc.resolution = 8
+              AND rc.time_bucket = 'day' AND rc.h3_index = ANY(:cells)
+        """),
+        {"cells": cells},
+    )
+
+
+def record_incident(source_id, lat, lon, severity_weight, occurred_at, category=None, reporter=None, established=True):
+    """
+    Saves the incident and raises nearby risk scores in one transaction, along
+    with the trust of earlier reports it supports. Returns False, changing
+    nothing, if this message was already recorded.
+    """
     with engine.begin() as conn:
         inserted = conn.execute(
             text("""
-                INSERT INTO historical_incidents (source_id, lat, lon, occurred_at, category, severity_weight)
-                VALUES (:source_id, :lat, :lon, :occurred_at, :category, :severity)
+                INSERT INTO historical_incidents
+                    (source_id, lat, lon, occurred_at, category, severity_weight, reporter, established, received_at, trust)
+                VALUES (:source_id, :lat, :lon, :occurred_at, :category, :severity, :reporter, :established, :now, 0)
                 ON CONFLICT (source_id) DO NOTHING
-                RETURNING id
+                RETURNING *
             """),
-            {"source_id": source_id, "lat": lat, "lon": lon, "occurred_at": occurred_at,
-             "category": category, "severity": severity_weight},
+            {"source_id": source_id, "lat": lat, "lon": lon, "occurred_at": occurred_at, "category": category,
+             "severity": severity_weight, "reporter": reporter, "established": established, "now": datetime.utcnow()},
         ).fetchone()
         if inserted is None:
             return False
 
-        faded_severity = severity_weight * decay(occurred_at)
-        cells = affected_cells(lat, lon)
-        for cell in cells:
-            cell_lat, cell_lon = h3.cell_to_latlng(cell)
-            dist_m = haversine_m(cell_lat, cell_lon, lat, lon)
-            kernel = float(np.exp(-(dist_m ** 2) / (2 * BANDWIDTH_M ** 2)))
-            parent = h3.cell_to_parent(cell, 7)
-            for bucket in TIME_BUCKETS:
-                weight = 1.0 if bucket == incident_bucket else CROSS_BUCKET_WEIGHT
-                delta = kernel * faded_severity * weight
-                add_to_cell(conn, cell, bucket, 8, delta)
-                add_to_cell(conn, parent, bucket, 7, delta * 0.3)  # smaller weight at coarser resolution
-
-        conn.execute(
+        conn.execute(text("UPDATE historical_incidents SET reporter = NULL WHERE received_at < :cutoff AND reporter IS NOT NULL"),
+                     {"cutoff": datetime.utcnow() - timedelta(days=MEMORY_DAYS)})
+        # About 1.2 km around: everything within NEARBY_M of a report within NEARBY_M
+        lon_margin = 0.011 / max(np.cos(np.radians(lat)), 0.01)
+        recent = conn.execute(
             text("""
-                UPDATE road_segments AS rs
-                SET base_risk = rc.risk_score
-                FROM risk_cells AS rc
-                WHERE rs.h3_res8 = rc.h3_index AND rc.resolution = 8
-                  AND rc.time_bucket = 'day' AND rc.h3_index = ANY(:cells)
+                SELECT * FROM historical_incidents
+                WHERE reporter IS NOT NULL AND abs(lat - :lat) < 0.011 AND abs(lon - :lon) < :lon_margin ORDER BY id
             """),
-            {"cells": cells},
-        )
+            {"lat": lat, "lon": lon, "lon_margin": float(lon_margin)},
+        ).fetchall()
+
+        def near(a, b):
+            # A plain bool: Postgres rejects sums of NumPy ones
+            return bool(haversine_m(a.lat, a.lon, b.lat, b.lon) <= NEARBY_M)
+
+        prior = sum(i.reporter == reporter and i.id < inserted.id and near(i, inserted) for i in recent)
+        change_trust(conn, inserted, prior, supporters(inserted, recent, near), 0, 0)
+        if established and reporter and prior == 0:
+            for earlier in recent:
+                if earlier.id == inserted.id or earlier.reporter == reporter or not near(earlier, inserted):
+                    continue
+                # Never fewer than before: a supporter's hash may have been erased since
+                support = max(earlier.corroborations, supporters(earlier, recent, near))
+                change_trust(conn, earlier, earlier.prior_reports, support, earlier.upvotes, earlier.downvotes)
     return True
 
 
-def affected_cells(lat, lon):
-    return sorted(h3.grid_disk(h3.latlng_to_cell(lat, lon, 8), RING_K))
+def supporters(incident, recent, near):
+    """How many other established people reported something near this place and time."""
+    return len({
+        i.reporter for i in recent
+        if i.established and i.reporter != incident.reporter and near(i, incident)
+        and abs(i.occurred_at - incident.occurred_at) <= timedelta(days=SAME_PERIOD_DAYS)
+    })
+
+
+def record_votes(source_id, upvotes, downvotes):
+    """Applies a report's current vote totals and returns its location."""
+    with engine.begin() as conn:
+        incident = conn.execute(
+            text("SELECT * FROM historical_incidents WHERE source_id = :id FOR UPDATE"), {"id": source_id}).fetchone()
+        if incident is None:
+            raise LookupError(f"votes arrived before {source_id}")  # retried, in case the report is being retried too
+        change_trust(conn, incident, incident.prior_reports, incident.corroborations, upvotes, downvotes)
+    return incident.lat, incident.lon
+
+
+def affected_cells(lat, lon, rings=RING_K):
+    return sorted(h3.grid_disk(h3.latlng_to_cell(lat, lon, 8), rings))
 
 
 def publish_scores(cells):
@@ -180,6 +254,8 @@ def finish(msg_id):
 
 
 def dead_letter(msg_id, fields, reason):
+    # This stream is kept, so it must not hold the reporter's hash
+    fields = {k: v for k, v in fields.items() if k != "reporter"}
     r.xadd(DEAD_LETTER_STREAM, {**fields, "original_id": msg_id, "error": str(reason)[:500]})
     finish(msg_id)
     print(f"  DEAD-LETTERED {msg_id}: {reason}")
@@ -187,13 +263,19 @@ def dead_letter(msg_id, fields, reason):
 
 def handle_message(msg_id, fields):
     try:
-        lat, lon, severity, occurred_at, category = parse_report(fields)
-        # The reporting service may send a report twice, with a new message ID each time
-        source_id = fields.get("source_id") or msg_id
-        is_new = record_incident(source_id, lat, lon, severity, occurred_at, category)
+        if fields.get("type") == "votes":
+            lat, lon = record_votes(*parse_votes(fields))
+            is_new = True
+        else:
+            lat, lon, severity, occurred_at, category = parse_report(fields)
+            # The reporting service may send a report twice, with a new message ID each time
+            source_id = fields.get("source_id") or msg_id
+            is_new = record_incident(source_id, lat, lon, severity, occurred_at, category,
+                                     fields.get("reporter"), fields.get("established", "1") == "1")
         # Also publish for duplicates: the previous attempt may have died
-        # between committing and publishing.
-        publish_scores(affected_cells(lat, lon))
+        # between committing and publishing. One ring wider than a single
+        # report reaches, as the trust of its neighbours may have changed.
+        publish_scores(affected_cells(lat, lon, RING_K + 1))
         finish(msg_id)
         print(f"  {'Recorded' if is_new else 'Already recorded'} {msg_id}")
     except InvalidReport as e:
