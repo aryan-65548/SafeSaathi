@@ -2,7 +2,6 @@ import asyncio
 import time
 from contextlib import asynccontextmanager
 
-import osmnx as ox
 import redis as redis_lib
 import redis.asyncio as aioredis
 from fastapi import (
@@ -22,12 +21,11 @@ from app.heatmap import get_heatmap_geojson
 from app.live_risk import UPDATES_CHANNEL, follow_risk_updates
 from app.risk_lookup import RiskIndex, load_risk_lookup
 from app.routing import (
-    build_simple_graph,
+    RouteSearch,
     build_steps,
-    calibrate_risk_ceiling,
-    k_diverse_routes,
+    choose_routes,
     path_geometry,
-    safest_single_route,
+    safety_percent,
 )
 from app.schemas import IncidentReport, RouteRequest, RouteResponse, RouteVariant
 from app.time_buckets import TIME_BUCKETS, current_bucket
@@ -45,12 +43,8 @@ async def lifespan(app: FastAPI):
     risk_index.load(load_risk_lookup(engine))
     graph_state["G"] = G
 
-    print("Building simplified graph for k-shortest-paths search...")
-    graph_state["G_simple"] = build_simple_graph(G)
-
-    print("Calibrating absolute safety-score reference ceilings...")
-    graph_state["risk_ceiling"] = calibrate_risk_ceiling(G, graph_state["G_simple"], TIME_BUCKETS)
-    print(f"Risk ceilings: {graph_state['risk_ceiling']}")
+    print("Building route search...")
+    graph_state["search"] = RouteSearch(G)
 
     follower = asyncio.create_task(
         follow_risk_updates(risk_index, settings.redis_url, lambda: load_risk_lookup(engine))
@@ -99,56 +93,31 @@ def get_me(user: dict = Depends(get_current_user)):
 @app.post("/route", response_model=RouteResponse)
 def get_route(req: RouteRequest):
     G = graph_state["G"]
-    G_simple = graph_state["G_simple"]
+    search = graph_state["search"]
     bucket = req.time_bucket or current_bucket()
     if bucket not in TIME_BUCKETS:
         raise HTTPException(400, f"time_bucket must be one of {TIME_BUCKETS}")
 
-    orig_node = ox.distance.nearest_nodes(G, X=req.origin_lon, Y=req.origin_lat)
-    dest_node = ox.distance.nearest_nodes(G, X=req.dest_lon, Y=req.dest_lat)
+    orig_node = search.nearest_node(req.origin_lat, req.origin_lon)
+    dest_node = search.nearest_node(req.dest_lat, req.dest_lon)
 
-    candidates = k_diverse_routes(G, G_simple, orig_node, dest_node, bucket, k=8)
-
-    extra_safe = safest_single_route(G, orig_node, dest_node, bucket, beta=1500.0)
-    if extra_safe:
-        existing_paths = {tuple(c["path"]) for c in candidates}
-        if tuple(extra_safe["path"]) not in existing_paths:
-            candidates.append(extra_safe)
-
+    candidates = search.find_routes(orig_node, dest_node, bucket)
     if not candidates:
         raise HTTPException(404, "No route found between these points")
 
-    fastest = min(candidates, key=lambda c: c["distance_m"])
-
-    # Bound how much extra distance each tier may trade for lower risk —
-    # robust regardless of trip length or how risk happens to be
-    # distributed, unlike a fixed beta constant which previously produced
-    # absurd 50km+ detours on longer trips through dense risk zones.
-    BALANCED_MAX_RATIO = 1.4
-    SAFEST_MAX_RATIO = 2.0
-
-    balanced_pool = [c for c in candidates if c["distance_m"] <= fastest["distance_m"] * BALANCED_MAX_RATIO]
-    safest_pool = [c for c in candidates if c["distance_m"] <= fastest["distance_m"] * SAFEST_MAX_RATIO]
-
-    balanced = min(balanced_pool, key=lambda c: c["risk_score"])
-    safest = min(safest_pool, key=lambda c: c["risk_score"])
-
-    chosen = {"fastest": fastest, "balanced": balanced, "safest": safest}
-    ceiling = graph_state["risk_ceiling"].get(bucket, 1.0) or 1.0
-
-    variants = []
-    for label, c in chosen.items():
-        risk_per_km = c["risk_score"] / max(c["distance_m"] / 1000, 0.1)
-        safety_pct = round((1 - risk_per_km / ceiling) * 100, 1)
-        variants.append(RouteVariant(
+    # One to three routes: only those that genuinely differ in risk
+    variants = [
+        RouteVariant(
             label=label,
             distance_m=round(c["distance_m"]),
             eta_minutes=round(c["time_s"] / 60, 1),
             risk_score=round(c["risk_score"], 2),
-            safety_pct=max(0.0, min(safety_pct, 100.0)),
+            safety_pct=safety_percent(c["distance_m"], c["risk_score"]),
             path=path_geometry(G, c["path"]),
             steps=build_steps(G, c["path"], bucket),
-        ))
+        )
+        for label, c in choose_routes(candidates).items()
+    ]
 
     return RouteResponse(variants=variants)
 

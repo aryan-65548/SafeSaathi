@@ -280,7 +280,10 @@ export default function SafeMap() {
       if (res.ok) {
         const data = await res.json();
         setRoutes(data.variants);
-        setActiveRoute("safest");
+        // The API leaves out "safest" when no route is meaningfully safer
+        const hasSafest = data.variants.some((v: { label: string }) => v.label === "safest");
+        setActiveRoute(hasSafest ? "safest" : "fastest");
+        setShowSteps(false);
         setStatus("");
         if (data.variants[0]?.path?.length) {
           const mid = data.variants[0].path[Math.floor(data.variants[0].path.length / 2)];
@@ -296,6 +299,9 @@ export default function SafeMap() {
   }
 
   const active = routes.find(r => r.label === activeRoute);
+  const recommended = routes.some(r => r.label === "safest") ? "safest" : "fastest";
+  // Red would look like a warning on the only route there is
+  const routeColor = (label: string) => label === recommended ? ROUTE_COLORS.safest : ROUTE_COLORS[label];
 
   return (
     <div className="flex h-screen bg-[#070a13] text-white overflow-hidden font-sans">
@@ -449,11 +455,11 @@ export default function SafeMap() {
                   <div className="flex justify-between items-center mb-2">
                     <span 
                       className="font-bold text-xs" 
-                      style={{ color: ROUTE_COLORS[r.label] }}
+                      style={{ color: routeColor(r.label) }}
                     >
                       {ROUTE_LABELS[r.label]}
                     </span>
-                    {r.label === "safest" && (
+                    {r.label === recommended && (
                       <span className="text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                         Recommended
                       </span>
@@ -479,6 +485,11 @@ export default function SafeMap() {
                 </div>
               );
             })}
+            {recommended === "fastest" && (
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                No meaningfully safer route was found. Safety ratings are based on reported incidents and are not a guarantee.
+              </p>
+            )}
           </div>
         )}
 
@@ -501,11 +512,11 @@ export default function SafeMap() {
                     <div className="flex items-center justify-between text-slate-500 text-[10px] mt-1 font-semibold">
                       <span>{step.distance_m} meters</span>
                       <span className={
-                        step.risk_label === "safe" 
-                          ? "text-emerald-400" 
-                          : step.risk_label === "moderate" 
-                          ? "text-yellow-400" 
-                          : "text-red-400"
+                        step.risk > 0.7
+                          ? "text-red-400"
+                          : step.risk > 0.4
+                          ? "text-yellow-400"
+                          : "text-emerald-400"
                       }>
                         {step.risk_label}
                       </span>
@@ -548,7 +559,7 @@ export default function SafeMap() {
             <Polyline
               key={r.label}
               positions={r.path}
-              pathOptions={{ color: ROUTE_COLORS[r.label], weight: 3, opacity: 0.35 }}
+              pathOptions={{ color: routeColor(r.label), weight: 3, opacity: 0.35 }}
             />
           ))}
           
@@ -556,7 +567,7 @@ export default function SafeMap() {
           {active && (
             <Polyline
               positions={active.path}
-              pathOptions={{ color: ROUTE_COLORS[activeRoute], weight: 6, opacity: 0.9, lineCap: "round", lineJoin: "round" }}
+              pathOptions={{ color: routeColor(active.label), weight: 6, opacity: 0.9, lineCap: "round", lineJoin: "round" }}
             />
           )}
 
