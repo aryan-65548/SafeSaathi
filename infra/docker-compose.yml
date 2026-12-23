@@ -9,7 +9,8 @@ services:
       POSTGRES_PASSWORD: localdevpassword
       POSTGRES_DB: safesaathi
     ports:
-      - "5433:5432"  # 5433 on your machine, so it can run beside another Postgres
+      # Only reachable from this machine. 5433, so it can run beside another Postgres
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
 
@@ -18,7 +19,7 @@ services:
     container_name: safesaathi-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6380:6379"  # 6380, so it can run beside another Redis
     volumes:
       - redisdata:/data
 
