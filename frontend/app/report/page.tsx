@@ -217,30 +217,13 @@ export default function ReportPage() {
 
   // Vote Handler
   const handleVote = async (incidentId: number, type: "upvote" | "downvote") => {
-    // Optimistic update
-    setIncidents(prev =>
-      prev.map(inc => {
-        if (inc.id === incidentId) {
-          return {
-            ...inc,
-            upvotes: type === "upvote" ? (inc.upvotes ?? 0) + 1 : (inc.upvotes ?? 0),
-            downvotes: type === "downvote" ? (inc.downvotes ?? 0) + 1 : (inc.downvotes ?? 0),
-          };
-        }
-        return inc;
-      })
-    );
-
     try {
-      const res = await apiFetch(`${REPORTING_API}/incidents/${incidentId}/${type}`, {
-        method: "POST"
-      });
-      if (!res.ok) {
-        fetchIncidents();
-      }
+      const res = await apiFetch(`${REPORTING_API}/incidents/${incidentId}/${type}`, { method: "POST" });
+      if (!res.ok) return;
+      const { upvotes, downvotes, my_vote } = await res.json();
+      setIncidents(prev => prev.map(inc => (inc.id === incidentId ? { ...inc, upvotes, downvotes, my_vote } : inc)));
     } catch (err) {
-      console.error(err);
-      fetchIncidents();
+      console.error("Vote failed:", err);
     }
   };
 
@@ -550,7 +533,8 @@ export default function ReportPage() {
                         <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg px-1.5 py-0.5">
                           <button
                             onClick={() => handleVote(inc.id, "upvote")}
-                            className="text-[9px] font-bold text-slate-400 hover:text-emerald-400 p-0.5 flex items-center gap-0.5 transition-colors"
+                            aria-pressed={inc.my_vote === 1}
+                            className={`text-[9px] font-bold hover:text-emerald-400 p-0.5 flex items-center gap-0.5 transition-colors ${inc.my_vote === 1 ? "text-emerald-400" : "text-slate-400"}`}
                             title="Upvote"
                           >
                             <ChevronUp className="w-3.5 h-3.5" />
@@ -559,7 +543,8 @@ export default function ReportPage() {
                           <div className="w-[1px] h-3 bg-slate-800 mx-1" />
                           <button
                             onClick={() => handleVote(inc.id, "downvote")}
-                            className="text-[9px] font-bold text-slate-400 hover:text-red-400 p-0.5 flex items-center gap-0.5 transition-colors"
+                            aria-pressed={inc.my_vote === -1}
+                            className={`text-[9px] font-bold hover:text-red-400 p-0.5 flex items-center gap-0.5 transition-colors ${inc.my_vote === -1 ? "text-red-400" : "text-slate-400"}`}
                             title="Downvote"
                           >
                             <ChevronDown className="w-3.5 h-3.5" />

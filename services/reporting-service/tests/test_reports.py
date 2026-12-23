@@ -1,5 +1,6 @@
 import http.server
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from sqlalchemy import text
@@ -84,3 +85,39 @@ def test_control_characters_are_removed(api):
     report = api.report("He \x00shouted\x07\nat me").json()
     assert report["redacted_text"] == "He  shouted \nat me"
     assert api.pdf(report["id"]).status_code == 200
+
+
+# Votes
+
+def vote(api, report_id, kind, user_id):
+    api.user = {"user_id": user_id, "role": "user"}
+    return api.client.post(f"/incidents/{report_id}/{kind}")
+
+
+def test_one_vote_per_person(api):
+    report_id = api.report().json()["id"]
+    for _ in range(20):
+        last = vote(api, report_id, "upvote", user_id=2).json()
+    assert (last["upvotes"], last["downvotes"]) == (1, 0)
+
+    changed = vote(api, report_id, "downvote", user_id=2).json()
+    assert (changed["upvotes"], changed["downvotes"]) == (0, 1)
+    assert vote(api, report_id, "upvote", user_id=3).json()["upvotes"] == 1
+
+    [listed] = api.client.get("/incidents").json()
+    assert (listed["upvotes"], listed["downvotes"], listed["my_vote"]) == (1, 1, 1)
+    assert vote(api, 999999, "upvote", user_id=2).status_code == 404
+
+
+def test_simultaneous_votes_are_counted_once(api):
+    report_id = api.report().json()["id"]
+    api.user = {"user_id": 2, "role": "user"}
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(pool.map(lambda _: api.client.post(f"/incidents/{report_id}/upvote").status_code, range(16)))
+    assert set(codes) == {200}
+    assert api.client.get("/incidents").json()[0]["upvotes"] == 1
+
+
+def test_no_voting_on_your_own_report(api):
+    report_id = api.report(anonymous=False).json()["id"]
+    assert vote(api, report_id, "upvote", user_id=1).status_code == 400

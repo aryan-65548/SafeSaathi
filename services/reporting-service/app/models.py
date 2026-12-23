@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Float, Boolean, DateTime, Text, JSON
+from sqlalchemy import Column, ForeignKey, Integer, SmallInteger, String, Float, Boolean, DateTime, Text, JSON
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
@@ -25,3 +25,12 @@ class IncidentReportModel(Base):
     
     timeline = Column(JSON, nullable=True) # Extracted who/what/where/when structured data
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class ReportVote(Base):
+    __tablename__ = "report_votes"
+
+    report_id = Column(Integer, ForeignKey("incident_reports_service.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(Integer, primary_key=True)
+    value = Column(SmallInteger, nullable=False)  # 1 or -1
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

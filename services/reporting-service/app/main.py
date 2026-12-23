@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker, Session
 import redis
 
 from app.config import settings
-from app.models import IncidentReportModel
+from app.models import IncidentReportModel, ReportVote
 from app.token_verify import get_current_user
 from app.nlp_engine import CATEGORIES, redact_pii, classify_incident, extract_timeline
 from app.pdf import build_report_pdf
@@ -142,6 +142,12 @@ def list_incidents(
     # Only return redacted versions to the client for privacy
     incidents = db.query(IncidentReportModel).order_by(IncidentReportModel.created_at.desc()).all()
     
+    my_votes = dict(
+        db.query(ReportVote.report_id, ReportVote.value)
+        .filter(ReportVote.user_id == user_payload["user_id"], ReportVote.report_id.in_([i.id for i in incidents]))
+        .all()
+    )
+
     response_list = []
     for inc in incidents:
         redacted_text, timeline = redacted_view(inc)
@@ -156,9 +162,30 @@ def list_incidents(
             "timeline": timeline,
             "upvotes": inc.upvotes,
             "downvotes": inc.downvotes,
+            "my_vote": my_votes.get(inc.id, 0),
             "created_at": inc.created_at.isoformat()
         })
     return response_list
+
+def cast_vote(db: Session, incident_id: int, user_id: int, value: int):
+    """One vote per person: repeating it changes nothing, and the opposite vote replaces it."""
+    # Locked so simultaneous votes can't miscount
+    report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).with_for_update().first()
+    if not report:
+        raise HTTPException(status_code=404, detail="Incident report not found")
+    if report.user_id == user_id:
+        raise HTTPException(status_code=400, detail="You can't vote on your own report")
+
+    vote = db.get(ReportVote, (incident_id, user_id))
+    previous = vote.value if vote else 0
+    if vote:
+        vote.value = value
+    else:
+        db.add(ReportVote(report_id=incident_id, user_id=user_id, value=value))
+    report.upvotes += (value == 1) - (previous == 1)
+    report.downvotes += (value == -1) - (previous == -1)
+    db.commit()
+    return {"id": report.id, "upvotes": report.upvotes, "downvotes": report.downvotes, "my_vote": value}
 
 @app.post("/incidents/{incident_id}/upvote")
 def upvote_incident(
@@ -166,13 +193,7 @@ def upvote_incident(
     db: Session = Depends(get_db),
     user_payload: dict = Depends(get_current_user)
 ):
-    report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).first()
-    if not report:
-        raise HTTPException(status_code=404, detail="Incident report not found")
-    report.upvotes += 1
-    db.commit()
-    db.refresh(report)
-    return {"id": report.id, "upvotes": report.upvotes, "downvotes": report.downvotes}
+    return cast_vote(db, incident_id, user_payload["user_id"], 1)
 
 @app.post("/incidents/{incident_id}/downvote")
 def downvote_incident(
@@ -180,13 +201,7 @@ def downvote_incident(
     db: Session = Depends(get_db),
     user_payload: dict = Depends(get_current_user)
 ):
-    report = db.query(IncidentReportModel).filter(IncidentReportModel.id == incident_id).first()
-    if not report:
-        raise HTTPException(status_code=404, detail="Incident report not found")
-    report.downvotes += 1
-    db.commit()
-    db.refresh(report)
-    return {"id": report.id, "upvotes": report.upvotes, "downvotes": report.downvotes}
+    return cast_vote(db, incident_id, user_payload["user_id"], -1)
 
 @app.get("/incidents/{incident_id}/pdf")
 def get_incident_pdf(
