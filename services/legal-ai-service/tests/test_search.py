@@ -21,22 +21,21 @@ def score(search, questions):
 
 def test_search_quality_on_unseen_questions(search):
     answered, refused = score(search, TEST)
-    print(f"right law in the top 3: {answered}/24, unrelated refused: {refused}/10")
-    assert answered >= 20
-    assert refused >= 7
+    print(f"right law in the top 3: {answered}/13, unrelated refused: {refused}/6")
+    assert answered >= 11
+    assert refused >= 5
 
 
 def test_search_quality_on_tuning_questions(search):
     answered, refused = score(search, TUNING)
-    assert answered >= 42
-    assert refused >= 15
+    assert answered >= 25
+    assert refused >= 12
 
 
 @pytest.mark.parametrize(("question", "expected"), [
     ("What is Section 354D IPC?", ["78 BNS"]),
     ("what does 498A say", ["85 BNS"]),
     ("BNS 78", ["78 BNS"]),
-    ("धारा 354 IPC क्या है", ["74 BNS"]),
     ("Section 76 IPC", []),  # not section 76 of the BNS
     ("Explain section 420 IPC", []),
 ])

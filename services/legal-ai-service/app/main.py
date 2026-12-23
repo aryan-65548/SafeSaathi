@@ -56,7 +56,7 @@ def legal_chat(req: ChatRequest):
 
     source = "offline"
     if urgent:
-        answer = triage.ANSWERS[urgent][triage.language(req.message)]
+        answer = triage.ANSWERS[urgent]
     elif small_talk:
         answer = answers.THANKS if triage.THANKS.fullmatch(req.message) else answers.GREETING
     else:

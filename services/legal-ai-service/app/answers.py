@@ -9,7 +9,7 @@ NOTHING_FOUND = (
     "threats, domestic violence, online abuse and filing an FIR. If that is what happened, tell me a little more. "
     "For free advice from a person, call the women's helpline on 181."
 )
-GREETING = "Hello, I'm here. Tell me what happened, or ask about your rights, in English, Hindi or Gujarati."
+GREETING = "Hello, I'm here. Tell me what happened, or ask about your rights."
 THANKS = "You're welcome. Take care of yourself, and come back whenever you need to."
 NEXT_STEPS = {
     "Workplace Safety": "Keep any messages and note down dates and witnesses.",
@@ -24,7 +24,7 @@ DISCLAIMER = "This is general information, not a lawyer's advice."
 
 SYSTEM_PROMPT = """You are SafeSaathi's legal information assistant for people in Surat, India, some of whom have just been harassed or hurt.
 
-- Reply in the language and script of the user's last message.
+- Reply in simple English.
 - Be warm and calm, in plain sentences. At most two short paragraphs. No markdown.
 - If someone was hurt, acknowledge it first, and never suggest it was their fault.
 - Only state law that appears under LAWS below. Never mention another section, punishment, fine or deadline, even if asked.
@@ -37,7 +37,7 @@ LAWS
 {laws}"""
 
 SECTION_MENTION = re.compile(
-    r"(?:\bsections?|\bsec\.?|\bdhara|धाराओं|धाराएं|धारा|કલમો|કલમ)\s*((?:\d+[A-Z]*(?:\(\w+\))*(?:\s*(?:,|and|or|/|&|और|અને)\s*)?)+)"
+    r"(?:\bsections?|\bsec\.?)\s*((?:\d+[A-Z]*(?:\(\w+\))*(?:\s*(?:,|and|or|/|&)\s*)?)+)"
     r"|\b(\d+[A-Z]*)(?:\(\w+\))*\s+(?:of the )?(?:IPC|BNSS?|CrPC)\b", re.IGNORECASE)
 
 

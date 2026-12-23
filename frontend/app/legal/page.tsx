@@ -54,7 +54,7 @@ export default function LegalPage() {
   const suggestions = [
     "Someone keeps following and messaging me. Is that a crime?",
     "My supervisor is harassing me at work, what POSH Act rules apply?",
-    "मेरे पति मुझे मारते हैं, मैं क्या करूं?",
+    "My husband hits me. What can I do?",
     "The police refused to take my complaint. What can I do?"
   ];
 
@@ -288,7 +288,7 @@ export default function LegalPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={sending}
-              placeholder="Ask in English, हिन्दी or ગુજરાતી..."
+              placeholder="Ask about your rights, or tell me what happened..."
               aria-label="Your question"
               maxLength={2000}
               className="flex-1 px-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500 transition-all"

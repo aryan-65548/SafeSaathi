@@ -11,7 +11,7 @@ os.environ["GROQ_API_KEY"] = ""
 
 @pytest.fixture(scope="session")
 def search():
-    """The real search. Downloads a 1 GB model the first time."""
+    """The real search. Downloads its model the first time."""
     from app.retrieval import LawSearch
 
     return LawSearch()

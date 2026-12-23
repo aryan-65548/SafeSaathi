@@ -3,9 +3,7 @@ Finds the laws that match a question, or nothing if none do.
 
 A law's score blends three signals: how close the question is in meaning to the
 law's nearest example question, how close it is to the law's summary, and how
-many of its words appear in either. Meaning is compared across languages, so a
-question in Gujarati finds an English summary. Shared words mostly help Hindi
-typed in Latin letters, which the embedding model understands poorly.
+many of its words appear in either.
 """
 import math
 import re
@@ -15,11 +13,11 @@ import numpy as np
 from app.laws import LAWS, OFF_TOPIC
 from sentence_transformers import SentenceTransformer
 
-MODEL = "paraphrase-multilingual-mpnet-base-v2"
+MODEL = "all-MiniLM-L6-v2"
 EXAMPLE_WEIGHT, SUMMARY_WEIGHT, WORD_WEIGHT = 0.6, 0.4, 0.2
 # Chosen on TUNING in tests/questions.py to never turn away a real question,
 # even if that means an unrelated one sometimes gets a law
-MIN_SCORE = 0.38
+MIN_SCORE = 0.3
 OFF_TOPIC_MARGIN = 0.05
 CLEAR_SCORE = 0.65  # a question scoring this high makes sense without the one before it
 
@@ -31,12 +29,11 @@ LAW_NAMES = {
 LETTERED_SECTIONS = {
     n for law in LAWS for n in re.findall(r"\d+[A-Z]+", f"{law['section_code']} {law.get('formerly', '')}")
 }
-SECTION_WORD = re.compile(r"\bsections?\b|\bsec\b|\bdhara\b|धारा|કલમ", re.IGNORECASE)
+SECTION_WORD = re.compile(r"\bsections?\b|\bsec\b", re.IGNORECASE)
 
 
 def words(text: str) -> list:
-    # \w alone would split Hindi and Gujarati words at their vowel signs
-    return re.findall(r"[\w\u0900-\u097f\u0a80-\u0aff]+", text.lower())
+    return re.findall(r"\w+", text.lower())
 
 
 def laws_by_section(query: str):
