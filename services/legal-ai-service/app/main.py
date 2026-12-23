@@ -130,12 +130,13 @@ def legal_chat(req: ChatRequest, current_user: dict = Depends(get_current_user))
             messages.append({"role": msg.role, "content": msg.content})
         messages.append({"role": "user", "content": req.message})
 
-        # Call Groq completion (utilizing llama-3.3-70b-versatile)
+        # Call Groq completion
         completion = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=settings.groq_model,
             messages=messages,
             temperature=0.3,
-            max_tokens=1024
+            max_tokens=2048,  # includes the model's hidden reasoning
+            extra_body={"reasoning_effort": "low"},
         )
         
         answer = completion.choices[0].message.content
