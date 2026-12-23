@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import h3
 import numpy as np
 import redis
+from score_risk_kde import decay
 from sqlalchemy import create_engine, text
 
 from app.config import settings
@@ -106,6 +107,7 @@ def record_incident(source_id, lat, lon, severity_weight, occurred_at, category=
         if inserted is None:
             return False
 
+        faded_severity = severity_weight * decay(occurred_at)
         cells = affected_cells(lat, lon)
         for cell in cells:
             cell_lat, cell_lon = h3.cell_to_latlng(cell)
@@ -114,7 +116,7 @@ def record_incident(source_id, lat, lon, severity_weight, occurred_at, category=
             parent = h3.cell_to_parent(cell, 7)
             for bucket in TIME_BUCKETS:
                 weight = 1.0 if bucket == incident_bucket else CROSS_BUCKET_WEIGHT
-                delta = kernel * severity_weight * weight
+                delta = kernel * faded_severity * weight
                 add_to_cell(conn, cell, bucket, 8, delta)
                 add_to_cell(conn, parent, bucket, 7, delta * 0.3)  # smaller weight at coarser resolution
 

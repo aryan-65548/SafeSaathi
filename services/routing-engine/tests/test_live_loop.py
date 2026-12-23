@@ -2,7 +2,7 @@ import asyncio
 import json
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import h3
 import networkx as nx
@@ -102,13 +102,14 @@ def test_repeated_failure_is_eventually_dead_lettered(worker, monkeypatch):
     assert worker.r.xlen(worker.DEAD_LETTER_STREAM) == 1
 
 
-def test_full_rescore_keeps_live_reports(worker, db, monkeypatch):
+@pytest.mark.parametrize("days_ago", [0, 100])
+def test_full_rescore_keeps_live_reports(worker, db, monkeypatch, days_ago):
     import score_risk_kde
     from sqlalchemy.orm import sessionmaker
 
     with db.begin() as conn:
         conn.execute(text("INSERT INTO road_segments (h3_res8) VALUES (:c)"), {"c": CELL})
-    send(worker, occurred_at=datetime.utcnow().isoformat())
+    send(worker, occurred_at=(datetime.utcnow() - timedelta(days=days_ago)).isoformat())
     worker.poll_once(block_ms=10)
     live = load_risk_lookup(db)[CELL]
 

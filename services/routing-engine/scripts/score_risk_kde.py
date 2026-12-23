@@ -24,6 +24,12 @@ HALF_LIFE_DAYS = 180.0
 DECAY_LAMBDA = np.log(2) / HALF_LIFE_DAYS
 
 
+def decay(occurred_at, now=None):
+    """How much an incident still counts: 1.0 today, half after HALF_LIFE_DAYS."""
+    age_days = max(((now or datetime.utcnow()) - occurred_at).days, 0)
+    return float(np.exp(-DECAY_LAMBDA * age_days))
+
+
 def haversine_m(lat1, lon1, lat2, lon2):
     R = 6371000.0
     phi1, phi2 = np.radians(lat1), np.radians(lat2)
@@ -44,9 +50,7 @@ def score():
 
     inc_lat = np.array([i.lat for i in incidents])
     inc_lon = np.array([i.lon for i in incidents])
-    inc_weight = np.array([i.severity_weight for i in incidents])
-    inc_age_days = np.array([(now - i.occurred_at).days for i in incidents])
-    inc_decay_weight = inc_weight * np.exp(-DECAY_LAMBDA * inc_age_days)
+    inc_decay_weight = np.array([i.severity_weight * decay(i.occurred_at, now) for i in incidents])
     inc_bucket = np.array([get_bucket(i.occurred_at) for i in incidents])
 
     res8_cells = sorted({
