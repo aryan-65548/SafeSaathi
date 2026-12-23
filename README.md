@@ -257,7 +257,7 @@ SafeSaathi/
 cp .env.example .env
 ```
 
-Set `DATABASE_URL=postgresql://safesaathi:localdevpassword@localhost:5432/safesaathi`, `REDIS_URL=redis://localhost:6379`, and a long random `JWT_SECRET` (`openssl rand -base64 48`). A Groq API key is optional: without one, the legal assistant and harassment detection use simpler offline fallbacks.
+Set `DATABASE_URL=postgresql://safesaathi:localdevpassword@localhost:5433/safesaathi`, `REDIS_URL=redis://localhost:6379`, and a long random `JWT_SECRET` (`openssl rand -base64 48`). A Groq API key is optional: without one, the legal assistant and harassment detection use simpler offline fallbacks.
 
 Without `SMTP_USER` and `SMTP_PASSWORD`, password reset codes are printed in the gateway's terminal while `ENV=development`. When deploying, set `ENV=production` and put your website's address in `CORS_ORIGINS`.
 

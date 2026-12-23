@@ -1,6 +1,6 @@
 from sqlalchemy import create_engine, text
 
-db_url = "postgresql://safesaathi:localdevpassword@127.0.0.1:5432/safesaathi"
+db_url = "postgresql://safesaathi:localdevpassword@127.0.0.1:5433/safesaathi"
 engine = create_engine(db_url)
 
 with engine.connect() as conn:

@@ -10,7 +10,7 @@ services:
       POSTGRES_PASSWORD: localdevpassword
       POSTGRES_DB: safesaathi
     ports:
-      - "5432:5432"
+      - "5433:5432"  # 5433 on your machine, so it can run beside another Postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
 
