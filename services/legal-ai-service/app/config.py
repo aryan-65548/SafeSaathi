@@ -1,7 +1,8 @@
 from pydantic_settings import BaseSettings
 
+
 class Settings(BaseSettings):
-    database_url: str
+    redis_url: str
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"  # Groq retires models: console.groq.com/docs/deprecations
     env: str = "development"
