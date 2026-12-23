@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app import live_risk
 from app.risk_lookup import RiskIndex, load_risk_lookup
-from app.routing import build_simple_graph, safest_single_route
+from app.routing import RouteSearch, choose_routes
 
 LAT, LON = 21.17, 72.83
 CELL = h3.latlng_to_cell(LAT, LON, 8)
@@ -40,8 +40,9 @@ def two_route_graph():
     G.add_node("B", y=LAT, x=LON + 0.001)
     G.add_node("detour", y=LAT + 0.1, x=LON)
     G.add_edge("A", "B", length=200.0)
-    G.add_edge("A", "detour", length=300.0)
-    G.add_edge("detour", "B", length=300.0)
+    # Under twice the direct distance, or it would never be offered
+    G.add_edge("A", "detour", length=150.0)
+    G.add_edge("detour", "B", length=150.0)
     return G
 
 
@@ -122,10 +123,11 @@ def test_new_report_changes_the_next_route_and_survives_a_dropped_connection(wor
     monkeypatch.setattr(live_risk, "RELOAD_CHANNEL", worker.UPDATES_CHANNEL + ":reload")
     G = two_route_graph()
     index = RiskIndex(G)
-    simple = build_simple_graph(G)
+    search = RouteSearch(G)
 
     def route():
-        return safest_single_route(G, "A", "B", "day")["path"]
+        routes = choose_routes(search.find_routes("A", "B", "day"))
+        return routes.get("safest", routes["fastest"])["path"]
 
     def subscribers():
         return worker.r.pubsub_numsub(worker.UPDATES_CHANNEL)[0][1]
@@ -155,7 +157,6 @@ def test_new_report_changes_the_next_route_and_survives_a_dropped_connection(wor
             worker.poll_once(block_ms=10)
             await wait_until(lambda: route() == ["A", "detour", "B"])
             assert len(loads) == 1  # came from the message, not a reload
-            assert simple["A"]["B"]["risk_by_bucket"]["day"] == 1.0
 
             # Drop the subscriber and change scores with nothing published
             with db.begin() as conn:
