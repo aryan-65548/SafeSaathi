@@ -4,6 +4,7 @@ import hmac
 import secrets
 import smtplib
 from email.mime.text import MIMEText
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -162,7 +163,7 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError:  # the same email signed up at the same moment
         db.rollback()
-        raise HTTPException(400, "Email already registered")
+        raise HTTPException(400, "Email already registered") from None
     return {"message": "Account created"}
 
 
@@ -213,7 +214,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
             raise HTTPException(401, "Invalid token type")
         user = db.get(User, int(payload["sub"]))
     except Exception:
-        raise HTTPException(401, "Invalid or expired token")
+        raise HTTPException(401, "Invalid or expired token") from None
     if not user:
         raise HTTPException(401, "User not found")
     return user
@@ -228,9 +229,10 @@ def require_role(*allowed_roles: str):
 
 # New Profile Update and Reset Password Classes
 class ProfileUpdateRequest(BaseModel):
-    name: str
-    angel_name: str = None
-    angel_phone: str = None
+    # Anything left out stays as it is
+    name: Optional[str] = None
+    angel_name: Optional[str] = None
+    angel_phone: Optional[str] = None
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
@@ -253,9 +255,10 @@ def get_me(current_user: User = Depends(get_current_user)):
 
 @router.put("/profile")
 def update_profile(req: ProfileUpdateRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not req.name.strip():
-        raise HTTPException(400, "Display name cannot be empty")
-    current_user.name = req.name.strip()
+    if req.name is not None:
+        if not req.name.strip():
+            raise HTTPException(400, "Display name cannot be empty")
+        current_user.name = req.name.strip()
     if req.angel_name is not None:
         current_user.angel_name = req.angel_name.strip()
     if req.angel_phone is not None:
