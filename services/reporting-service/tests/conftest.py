@@ -50,6 +50,12 @@ class Api:
     def report(self, raw_text=STORY, lat=21.17, lon=72.83, **extra):
         return self.client.post("/incidents/report", json={"raw_text": raw_text, "lat": lat, "lon": lon, **extra})
 
+    def stream(self):
+        """Messages the risk worker would receive, oldest first."""
+        from app import outbox
+
+        return [fields for _, fields in outbox.r_client.xrange(outbox.STREAM)]
+
     def pdf(self, report_id):
         return self.client.get(f"/incidents/{report_id}/pdf")
 
@@ -59,13 +65,13 @@ def api(database, monkeypatch):
     from fastapi.testclient import TestClient
     from sqlalchemy import text
 
-    from app import main
+    from app import main, outbox
 
     with database.begin() as conn:
-        conn.execute(text("TRUNCATE incident_reports_service CASCADE"))
+        conn.execute(text("TRUNCATE incident_reports_service, outbox_events CASCADE"))
     # The real stream feeds a developer's live map, so tests never write to it
-    monkeypatch.setattr(main, "STREAM", f"test:{uuid.uuid4().hex}")
+    monkeypatch.setattr(outbox, "STREAM", f"test:{uuid.uuid4().hex}")
     api = Api(TestClient(main.app))
     monkeypatch.setitem(main.app.dependency_overrides, main.get_current_user, lambda: api.user)
     yield api
-    main.r_client.delete(main.STREAM)
+    outbox.r_client.delete(outbox.STREAM)

@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import redis
 from sqlalchemy import text
 
 from app import pdf
@@ -161,13 +162,11 @@ def test_filter_by_category(api):
 # Time of the incident
 
 def test_incident_time_reaches_the_risk_map(api):
-    from app import main
-
     night = (datetime.now(timezone.utc) - timedelta(days=3)).replace(hour=18, minute=30, second=0, microsecond=0)
     in_india = night.astimezone(timezone(timedelta(hours=5, minutes=30)))
     assert api.report(occurred_at=in_india.isoformat()).status_code == 201
 
-    [(_, message)] = main.r_client.xrange(main.STREAM)
+    [message] = api.stream()
     assert datetime.fromisoformat(message["occurred_at"]) == night.replace(tzinfo=None)
     [listed] = api.client.get("/incidents").json()
     assert datetime.fromisoformat(listed["occurred_at"].replace("Z", "+00:00")) == night.replace(minute=0)
@@ -180,3 +179,31 @@ def test_impossible_incident_times_are_refused(api, offset):
 
 def test_incident_time_needs_a_timezone(api):
     assert api.report(occurred_at="2026-12-20T22:00:00").status_code == 422
+
+
+# Delivery to the risk map
+
+def test_reports_sent_while_redis_is_down_arrive_later_in_order(api, monkeypatch):
+    from app import outbox
+
+    with monkeypatch.context() as down:
+        down.setattr(outbox, "r_client", redis.from_url("redis://localhost:1"))
+        ids = [api.report().json()["id"] for _ in range(3)]
+    assert api.stream() == []
+
+    assert outbox.publish_pending() == 3
+    assert [m["source_id"] for m in api.stream()] == [f"report-{i}" for i in ids]
+    assert outbox.publish_pending() == 0  # nothing is sent twice
+
+
+def test_simultaneous_senders_do_not_repeat_messages(api, monkeypatch):
+    from app import outbox
+
+    with monkeypatch.context() as down:
+        down.setattr(outbox, "r_client", redis.from_url("redis://localhost:1"))
+        for _ in range(10):
+            api.report()
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda _: outbox.publish_pending(), range(6)))
+    outbox.publish_pending()
+    assert len(api.stream()) == 10

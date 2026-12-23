@@ -1,33 +1,27 @@
 import re
+import threading
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
-from fastapi import FastAPI, Depends, HTTPException, Query, Response
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
-import redis
+from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.models import IncidentReportModel, ReportVote
+from app.models import IncidentReportModel, OutboxEvent, ReportVote
+from app.outbox import SessionLocal, publish_pending, retry_until
 from app.token_verify import get_current_user
 from app.nlp_engine import CATEGORIES, redact_pii, classify_incident, extract_timeline
 from app.pdf import build_report_pdf
 
-# Database Connection Setup
-engine = create_engine(settings.database_url)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    stopped = threading.Event()
+    threading.Thread(target=retry_until, args=(stopped,), daemon=True).start()
+    yield
+    stopped.set()
 
-# Redis client
-try:
-    r_client = redis.from_url(settings.redis_url, decode_responses=True)
-except Exception as e:
-    print(f"Failed to connect to Redis: {e}")
-    r_client = None
-
-STREAM = "incident_reports"  # read by the routing engine's worker
-
-app = FastAPI(title="SafeSaathi Incident Reporting Service")
+app = FastAPI(title="SafeSaathi Incident Reporting Service", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -99,6 +93,7 @@ def health_check():
 @app.post("/incidents/report", status_code=201)
 def report_incident(
     payload: IncidentReportCreate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     user_payload: dict = Depends(get_current_user)
 ):
@@ -130,23 +125,17 @@ def report_incident(
         created_at=now
     )
     db.add(report)
+    db.flush()  # assigns the ID
+    db.add(OutboxEvent(payload={
+        "source_id": f"report-{report.id}",
+        "lat": str(payload.lat),
+        "lon": str(payload.lon),
+        "category": nlp_results["category"],
+        "severity_weight": str(float(nlp_results["severity"])),
+        "occurred_at": occurred_at.isoformat(),
+    }))
     db.commit()
-    db.refresh(report)
-
-    # Push to Redis stream "incident_reports" for routing-engine ingestion
-    if r_client:
-        try:
-            redis_msg = {
-                "lat": str(payload.lat),
-                "lon": str(payload.lon),
-                "category": nlp_results["category"],
-                "severity_weight": str(float(nlp_results["severity"])),
-                "occurred_at": occurred_at.isoformat()
-            }
-            # Add to Redis Stream
-            r_client.xadd(STREAM, redis_msg)
-        except Exception as e:
-            print(f"Error publishing to Redis stream: {e}")
+    background.add_task(publish_pending)
 
     return {
         "id": report.id,

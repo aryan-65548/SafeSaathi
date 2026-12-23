@@ -35,3 +35,12 @@ class ReportVote(Base):
     user_id = Column(Integer, primary_key=True)
     value = Column(SmallInteger, nullable=False)  # 1 or -1
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class OutboxEvent(Base):
+    """A message waiting to be sent to the risk worker. Deleted once sent."""
+    __tablename__ = "outbox_events"
+
+    id = Column(Integer, primary_key=True)
+    payload = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

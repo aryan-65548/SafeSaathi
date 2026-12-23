@@ -188,7 +188,9 @@ def dead_letter(msg_id, fields, reason):
 def handle_message(msg_id, fields):
     try:
         lat, lon, severity, occurred_at, category = parse_report(fields)
-        is_new = record_incident(msg_id, lat, lon, severity, occurred_at, category)
+        # The reporting service may send a report twice, with a new message ID each time
+        source_id = fields.get("source_id") or msg_id
+        is_new = record_incident(source_id, lat, lon, severity, occurred_at, category)
         # Also publish for duplicates: the previous attempt may have died
         # between committing and publishing.
         publish_scores(affected_cells(lat, lon))

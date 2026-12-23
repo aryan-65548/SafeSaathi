@@ -79,6 +79,14 @@ def test_crash_after_commit_does_not_double_count(worker, db, monkeypatch):
     assert len(published) == 1  # the update lost in the crash still goes out
 
 
+def test_report_sent_twice_is_counted_once(worker, db):
+    send(worker, source_id="report-1")
+    send(worker, source_id="report-1")
+    worker.poll_once(block_ms=10)
+    assert [i.source_id for i in incidents(db)] == ["report-1"]
+    assert pending(worker) == 0
+
+
 @pytest.mark.parametrize("bad", [{"lat": "north"}, {"lat": "nan"}, {"lon": "999"},
                                  {"severity_weight": "1000"}, {"occurred_at": "yesterday"}])
 def test_invalid_report_is_dead_lettered(worker, db, bad):
