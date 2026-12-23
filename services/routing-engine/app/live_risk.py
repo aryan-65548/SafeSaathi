@@ -26,7 +26,7 @@ async def follow_risk_updates(risk_index, redis_url, load_lookup):
                 elif message["channel"] == RELOAD_CHANNEL:
                     # Either a rescore, or the subscribe confirmation
                     risk_index.load(await asyncio.to_thread(load_lookup))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - must keep following whatever fails
             print(f"Live risk updates interrupted, reconnecting: {e!r}")
             await asyncio.sleep(2)
         finally:

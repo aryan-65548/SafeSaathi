@@ -5,9 +5,11 @@ Revises: 4135b389c52d
 Create Date: 2026-12-23
 
 """
-from typing import Sequence, Union
+from collections.abc import Sequence
+from typing import Union
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision: str = '8c2f4e1a9d37'

@@ -194,7 +194,7 @@ def handle_message(msg_id, fields):
         print(f"  {'Recorded' if is_new else 'Already recorded'} {msg_id}")
     except InvalidReport as e:
         dead_letter(msg_id, fields, e)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - one bad message must not stop the worker
         # Not acked, so retry_stale picks it up again after RETRY_IDLE_MS.
         print(f"  ERROR processing {msg_id}, will retry: {e}")
 

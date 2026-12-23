@@ -11,10 +11,10 @@ os.environ["DATABASE_URL"] = DB_URL or "postgresql://unused:unused@localhost:1/u
 os.environ["REDIS_URL"] = REDIS_URL or "redis://localhost:1"
 os.environ["JWT_SECRET"] = "test-secret"
 
-import redis  # noqa: E402
-from sqlalchemy import create_engine, text  # noqa: E402
+import redis
+from sqlalchemy import create_engine, text
 
-from app.models import Base, HistoricalIncident, RiskCell  # noqa: E402
+from app.models import Base, HistoricalIncident, RiskCell
 
 
 @pytest.fixture

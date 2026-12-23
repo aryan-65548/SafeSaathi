@@ -1,5 +1,5 @@
-import itertools
 import random
+
 import networkx as nx
 import numpy as np
 
@@ -124,7 +124,7 @@ def k_diverse_routes(G, G_simple, orig, dest, bucket="day", k=8, penalty_factor=
         beta = betas[min(len(candidates), len(betas) - 1)]
         attempts += 1
         
-        def weight_fn(u, v, _):
+        def weight_fn(u, v, _, beta=beta):
             edge_data = G_simple[u][v]
             length = edge_data.get("length", 1.0)
             risk = edge_data.get("risk_by_bucket", {}).get(bucket, 0.0)

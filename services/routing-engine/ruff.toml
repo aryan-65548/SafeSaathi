@@ -1,0 +1,12 @@
+# Oldest Python in use; newer annotation syntax would crash Pydantic there
+target-version = "py39"
+
+[lint]
+extend-ignore = [
+    "DTZ",    # the database stores naive UTC datetimes throughout
+    "FA100",  # Optional/Union are fine while 3.9 is supported
+]
+
+[lint.flake8-bugbear]
+# FastAPI declares dependencies in argument defaults by design
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

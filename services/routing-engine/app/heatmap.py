@@ -1,5 +1,6 @@
 import h3
 from sqlalchemy import text
+
 from app.time_buckets import current_bucket
 
 

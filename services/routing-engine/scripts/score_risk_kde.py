@@ -1,17 +1,20 @@
 import os
 import sys
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+from datetime import datetime
 
 import h3
 import numpy as np
 import redis
-from datetime import datetime
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
+
 from app.config import settings
 from app.live_risk import RELOAD_CHANNEL
-from app.models import RoadSegment, RiskCell, HistoricalIncident
-from app.time_buckets import TIME_BUCKETS, CROSS_BUCKET_WEIGHT, get_bucket
+from app.models import HistoricalIncident, RiskCell, RoadSegment
+from app.time_buckets import CROSS_BUCKET_WEIGHT, TIME_BUCKETS, get_bucket
 
 engine = create_engine(settings.database_url)
 Session = sessionmaker(bind=engine)

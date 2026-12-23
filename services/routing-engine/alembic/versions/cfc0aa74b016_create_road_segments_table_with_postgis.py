@@ -5,11 +5,13 @@ Revises:
 Create Date: 2026-06-17 23:58:34.571395
 
 """
-from typing import Sequence, Union
-from geoalchemy2 import Geometry
-from alembic import op
-import sqlalchemy as sa
+from collections.abc import Sequence
+from typing import Union
 
+import sqlalchemy as sa
+from geoalchemy2 import Geometry
+
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = 'cfc0aa74b016'

@@ -1,13 +1,18 @@
 import asyncio
 import time
 from contextlib import asynccontextmanager
-from typing import Literal
 
-import networkx as nx
 import osmnx as ox
 import redis as redis_lib
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Query, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine, text
 
@@ -17,10 +22,14 @@ from app.heatmap import get_heatmap_geojson
 from app.live_risk import UPDATES_CHANNEL, follow_risk_updates
 from app.risk_lookup import RiskIndex, load_risk_lookup
 from app.routing import (
-    path_geometry, path_stats, build_steps, k_diverse_routes,
-    build_simple_graph, safest_single_route, calibrate_risk_ceiling,
+    build_simple_graph,
+    build_steps,
+    calibrate_risk_ceiling,
+    k_diverse_routes,
+    path_geometry,
+    safest_single_route,
 )
-from app.schemas import RouteRequest, RouteResponse, RouteVariant, IncidentReport
+from app.schemas import IncidentReport, RouteRequest, RouteResponse, RouteVariant
 from app.time_buckets import TIME_BUCKETS, current_bucket
 from app.token_verify import get_current_user
 

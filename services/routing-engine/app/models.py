@@ -1,7 +1,8 @@
 from datetime import datetime
+
 from geoalchemy2 import Geometry
+from sqlalchemy import Column, DateTime, Float, Integer, String
 from sqlalchemy.orm import declarative_base
-from sqlalchemy import Column, Integer, Float, String, DateTime
 
 Base = declarative_base()
 
