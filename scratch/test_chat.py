@@ -2,9 +2,11 @@ import sys
 import os
 import httpx
 from jose import jwt
+from dotenv import load_dotenv
 
+load_dotenv()
+JWT_SECRET = os.getenv("JWT_SECRET")
 # Load settings from root .env file
-JWT_SECRET = "Ww5QUpU1CiCSRExFE1axI3upNy2Cvm94XWsQQxAWrd4zSZS42ItmClp-iQATVb9m"
 JWT_ALGORITHM = "HS256"
 
 # 1. Generate a mock access JWT
