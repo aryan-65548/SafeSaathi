@@ -2,7 +2,8 @@ import re
 from typing import Any, Dict, Optional
 
 # Simple regex-based PII Redactor
-EMAIL_REGEX = re.compile(r"[\w\.-]+@[\w\.-]+\.\w+")
+# The lookbehind matters: retrying from every letter of a long word takes seconds
+EMAIL_REGEX = re.compile(r"(?<![\w.-])[\w.-]+@[\w.-]+\.\w+")
 PHONE_REGEX = re.compile(
     r"(?<!\d)(?:(?:\+|00)?91[\s.-]*|0)?[6-9](?:[\s.-]?\d){9}(?!\d)"  # mobile, however it is spaced
     r"|(?<!\d)\d{5}[\s-]?\d{5}(?!\d)"                                # any other 5+5 digit number
@@ -97,43 +98,29 @@ def classify_incident(text: str, category: Optional[str] = None) -> Dict[str, An
         severity = 5
     return {"category": category, "severity": severity, "confident": confident}
 
+def _first_sentence_with(sentences, words, default):
+    for word in words:
+        pattern = re.compile(rf"\b{word}\b")
+        for sentence in sentences:
+            if pattern.search(sentence):
+                return sentence.strip()[:100]
+    return default
+
+
 def extract_timeline(text: str) -> Dict[str, Any]:
     """
-    Extracts structured WHO, WHAT, WHERE, WHEN entities from free text reports.
+    Picks out the sentences that mention who, where and when, using keywords.
     Copies whole sentences, so only pass text that is already redacted.
     """
-    text_lower = text.lower()
-    
-    # Try to find "when" indicators
-    when_val = "unknown time"
-    time_indicators = ["night", "morning", "afternoon", "evening", "yesterday", "today", "pm", "am", "clock"]
-    for t in time_indicators:
-        match = re.search(r"([^.\n]*?\b" + t + r"\b[^.\n]*)", text_lower)
-        if match:
-            when_val = match.group(0).strip()
-            break
-
-    # Try to find "who" indicators
-    who_val = "unknown actor"
-    who_indicators = ["man", "boy", "group", "men", "boys", "biker", "driver", "stranger"]
-    for w in who_indicators:
-        match = re.search(r"([^.\n]*?\b" + w + r"\b[^.\n]*)", text_lower)
-        if match:
-            who_val = match.group(0).strip()
-            break
-
-    # Try to find "where" indicators
-    where_val = "unknown location"
-    where_indicators = ["near", "at", "outside", "opposite", "road", "street", "bridge", "station", "market", "circle"]
-    for wh in where_indicators:
-        match = re.search(r"([^.\n]*?\b" + wh + r"\b[^.\n]*)", text_lower)
-        if match:
-            where_val = match.group(0).strip()
-            break
-
+    sentences = re.split(r"[.\n]", text.lower())
     return {
-        "who": who_val[:100],
+        "who": _first_sentence_with(
+            sentences, ["man", "boy", "group", "men", "boys", "biker", "driver", "stranger"], "unknown actor"),
         "what": "reported incident",
-        "where": where_val[:100],
-        "when": when_val[:100]
+        "where": _first_sentence_with(
+            sentences, ["near", "at", "outside", "opposite", "road", "street", "bridge", "station", "market", "circle"],
+            "unknown location"),
+        "when": _first_sentence_with(
+            sentences, ["night", "morning", "afternoon", "evening", "yesterday", "today", "pm", "am", "clock"],
+            "unknown time"),
     }

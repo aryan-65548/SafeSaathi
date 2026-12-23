@@ -1,6 +1,8 @@
+import time
+
 import pytest
 
-from app.nlp_engine import redact_pii
+from app.nlp_engine import classify_incident, extract_timeline, redact_pii
 
 
 @pytest.mark.parametrize("number", [
@@ -16,3 +18,17 @@ def test_phone_numbers_are_redacted(number):
 ])
 def test_other_numbers_are_kept(text):
     assert redact_pii(text) == text
+
+
+@pytest.mark.parametrize("text", ["asha.p-1@mail.example.co.in", "(asha@example.com)", "mail:asha@example.com"])
+def test_emails_are_redacted(text):
+    assert "asha" not in redact_pii(text)
+    assert "[REDACTED_EMAIL]" in redact_pii(text)
+
+
+@pytest.mark.parametrize("piece", ["x", "a@", "a.", "9 ", "91 ", "0", "not a ", "my name is "])
+def test_long_text_cannot_freeze_the_server(piece):
+    text = (piece * 5000)[:5000]
+    started = time.perf_counter()
+    redact_pii(text), classify_incident(text), extract_timeline(text)
+    assert time.perf_counter() - started < 0.5  # one report once took 17 seconds
