@@ -264,7 +264,7 @@ Without `SMTP_USER` and `SMTP_PASSWORD`, password reset codes are printed in the
 **2. Start Postgres and Redis:**
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.yml up -d --wait   # returns once both are ready
 ```
 
 **3. Set up the routing engine** (once):
