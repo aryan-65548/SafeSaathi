@@ -1,25 +1,35 @@
-import json
+import asyncio
 import time
 from contextlib import asynccontextmanager
-from typing import Literal
 
-import networkx as nx
 import osmnx as ox
 import redis as redis_lib
 import redis.asyncio as aioredis
-from fastapi import FastAPI, Query, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine, text
 
 from app.config import settings
 from app.graph_loader import load_surat_graph
 from app.heatmap import get_heatmap_geojson
-from app.risk_lookup import attach_risk_to_graph, load_risk_lookup
+from app.live_risk import UPDATES_CHANNEL, follow_risk_updates
+from app.risk_lookup import RiskIndex, load_risk_lookup
 from app.routing import (
-    path_geometry, path_stats, build_steps, k_diverse_routes,
-    build_simple_graph, safest_single_route, calibrate_risk_ceiling,
+    build_simple_graph,
+    build_steps,
+    calibrate_risk_ceiling,
+    k_diverse_routes,
+    path_geometry,
+    safest_single_route,
 )
-from app.schemas import RouteRequest, RouteResponse, RouteVariant, IncidentReport
+from app.schemas import IncidentReport, RouteRequest, RouteResponse, RouteVariant
 from app.time_buckets import TIME_BUCKETS, current_bucket
 from app.token_verify import get_current_user
 
@@ -31,8 +41,8 @@ engine = create_engine(settings.database_url)
 async def lifespan(app: FastAPI):
     print("Loading road graph and risk scores into memory...")
     G = load_surat_graph()
-    risk_lookup = load_risk_lookup()
-    attach_risk_to_graph(G, risk_lookup)
+    risk_index = RiskIndex(G)
+    risk_index.load(load_risk_lookup(engine))
     graph_state["G"] = G
 
     print("Building simplified graph for k-shortest-paths search...")
@@ -42,8 +52,13 @@ async def lifespan(app: FastAPI):
     graph_state["risk_ceiling"] = calibrate_risk_ceiling(G, graph_state["G_simple"], TIME_BUCKETS)
     print(f"Risk ceilings: {graph_state['risk_ceiling']}")
 
+    follower = asyncio.create_task(
+        follow_risk_updates(risk_index, settings.redis_url, lambda: load_risk_lookup(engine))
+    )
+
     print("Graph ready.")
     yield
+    follower.cancel()
     graph_state.clear()
 
 
@@ -170,7 +185,7 @@ async def geocode(q: str = Query(..., min_length=2)):
 
 
 @app.post("/incidents/report")
-def report_incident(incident: IncidentReport):
+def report_incident(incident: IncidentReport, user: dict = Depends(get_current_user)):
     r = redis_lib.from_url(settings.redis_url)
     r.xadd("incident_reports", {
         "lat": incident.lat,
@@ -187,14 +202,27 @@ async def heatmap_ws(websocket: WebSocket):
     await websocket.accept()
     r = aioredis.from_url(settings.redis_url, decode_responses=True)
     pubsub = r.pubsub()
-    await pubsub.subscribe("heatmap_updates")
-    try:
+
+    async def forward_updates():
+        await pubsub.subscribe(UPDATES_CHANNEL)
         async for message in pubsub.listen():
-            if message["type"] != "message":
-                continue
-            await websocket.send_text(message["data"])
-    except WebSocketDisconnect:
-        pass
+            if message["type"] == "message":
+                await websocket.send_text(message["data"])
+
+    async def wait_for_disconnect():
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+
+    # Forwarding alone only notices a closed tab when the next update is sent,
+    # so watch for the disconnect too and stop on whichever ends first.
+    tasks = [asyncio.create_task(forward_updates()), asyncio.create_task(wait_for_disconnect())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        await pubsub.unsubscribe("heatmap_updates")
-        await r.close()
+        for task in tasks:
+            task.cancel()
+        for result in await asyncio.gather(*tasks, return_exceptions=True):
+            if isinstance(result, Exception) and not isinstance(result, WebSocketDisconnect):
+                print(f"Heatmap socket closed after error: {result!r}")
+        await pubsub.aclose()
+        await r.aclose()

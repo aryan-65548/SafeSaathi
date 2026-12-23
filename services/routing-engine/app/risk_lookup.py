@@ -1,12 +1,11 @@
 import h3
 import numpy as np
-from sqlalchemy import create_engine, text
-from app.config import settings
+from sqlalchemy import text
+
 from app.time_buckets import TIME_BUCKETS
 
 
-def load_risk_lookup():
-    engine = create_engine(settings.database_url)
+def load_risk_lookup(engine):
     with engine.connect() as conn:
         rows = conn.execute(text(
             "SELECT h3_index, time_bucket, risk_score FROM risk_cells WHERE resolution = 8"
@@ -17,37 +16,46 @@ def load_risk_lookup():
     return lookup
 
 
-def attach_risk_to_graph(G, risk_lookup):
-    # Normalize using a 95th-percentile cap rather than the raw max — a
-    # single outlier cell (e.g. repeated test pokes at one coordinate)
-    # would otherwise dominate the denominator and flatten every other
-    # cell's relative risk toward zero. Anything above the cap clips to 1.0.
-    bucket_pool = {b: [] for b in TIME_BUCKETS}
-    for cell_scores in risk_lookup.values():
-        for b, score in cell_scores.items():
-            if score > 0:
-                bucket_pool[b].append(score)
+class RiskIndex:
+    """
+    Normalized risk for every H3 cell the road graph touches.
 
-    bucket_cap = {}
-    for b in TIME_BUCKETS:
-        scores = bucket_pool[b]
-        cap = float(np.percentile(scores, 95)) if scores else 1.0
-        bucket_cap[b] = cap if cap > 0 else 1.0
+    All edges in a cell share one `risk_by_bucket` dict, which is only ever
+    mutated in place. Updating a cell therefore updates its edges in both the
+    full graph and the simplified one built from it, without a rebuild.
+    """
 
-    matched = 0
-    for u, v, k, data in G.edges(keys=True, data=True):
-        if "geometry" in data:
-            midpoint = data["geometry"].interpolate(0.5, normalized=True)
-            lat, lon = midpoint.y, midpoint.x
-        else:
-            lat = (G.nodes[u]["y"] + G.nodes[v]["y"]) / 2
-            lon = (G.nodes[u]["x"] + G.nodes[v]["x"]) / 2
-        cell = h3.latlng_to_cell(lat, lon, 8)
-        bucket_scores = risk_lookup.get(cell, {})
-        if bucket_scores:
-            matched += 1
-        data["risk_by_bucket"] = {
-            b: min(bucket_scores.get(b, 0.0) / bucket_cap[b], 1.0) for b in TIME_BUCKETS
-        }
-    print(f"Attached risk: {matched}/{G.number_of_edges()} edges landed in a scored cell")
-    return G
+    def __init__(self, G):
+        self._cells = {}
+        self._caps = {b: 1.0 for b in TIME_BUCKETS}
+        for u, v, data in G.edges(data=True):
+            if "geometry" in data:
+                midpoint = data["geometry"].interpolate(0.5, normalized=True)
+                lat, lon = midpoint.y, midpoint.x
+            else:
+                lat = (G.nodes[u]["y"] + G.nodes[v]["y"]) / 2
+                lon = (G.nodes[u]["x"] + G.nodes[v]["x"]) / 2
+            cell = h3.latlng_to_cell(lat, lon, 8)
+            data["risk_by_bucket"] = self._cells.setdefault(cell, {b: 0.0 for b in TIME_BUCKETS})
+
+    def load(self, risk_lookup):
+        # Normalize using a 95th-percentile cap rather than the raw max — a
+        # single outlier cell (e.g. repeated test pokes at one coordinate)
+        # would otherwise dominate the denominator and flatten every other
+        # cell's relative risk toward zero. Anything above the cap clips to 1.0.
+        for b in TIME_BUCKETS:
+            scores = [s[b] for s in risk_lookup.values() if s.get(b, 0.0) > 0]
+            self._caps[b] = float(np.percentile(scores, 95)) if scores else 1.0
+
+        for cell in self._cells:
+            cell_scores = risk_lookup.get(cell, {})
+            for b in TIME_BUCKETS:
+                self.update(cell, b, cell_scores.get(b, 0.0))
+
+        matched = sum(1 for cell in self._cells if cell in risk_lookup)
+        print(f"Loaded risk: {matched}/{len(self._cells)} graph cells have a score")
+
+    def update(self, cell, bucket, score):
+        """Applies one raw score. The caps stay fixed until the next load()."""
+        if cell in self._cells and bucket in self._caps:
+            self._cells[cell][bucket] = min(score / self._caps[bucket], 1.0)

@@ -4,7 +4,7 @@ import { AlertOctagon, Phone, X, AlertTriangle, ShieldAlert, Siren, Volume2, Vol
 import { useAuth } from "@/app/context/AuthContext";
 
 export default function SOSButton() {
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
   const [countdown, setCountdown] = useState(5);
   const [sosActive, setSosActive] = useState(false);
@@ -94,21 +94,27 @@ export default function SOSButton() {
     setSosActive(true);
     startSiren();
     
-    // Mock location (Surat City Center)
-    const payload = {
-      lat: 21.1702,
-      lon: 72.8311,
-      category: "SOS",
-      severity_weight: 5.0,
-    };
-
     try {
-      // Post SOS incident report to routing-engine stream (protected or public)
-      await fetch(`${process.env.NEXT_PUBLIC_ROUTING_API || "http://localhost:8001"}/incidents/report`, {
+      // Without a real position, send nothing: this report changes live risk
+      // scores, so a placeholder would mark the wrong streets as dangerous.
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 8000 })
+      );
+      const payload = {
+        lat: position.coords.latitude,
+        lon: position.coords.longitude,
+        category: "SOS",
+        severity_weight: 5.0,
+      };
+
+      // Not apiFetch: it logs the user out if a token refresh fails, which
+      // would hide this modal and its emergency numbers mid-SOS.
+      const res = await fetch(`${process.env.NEXT_PUBLIC_ROUTING_API || "http://localhost:8001"}/incidents/report`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify(payload),
       });
+      if (!res.ok) throw new Error(`Server responded ${res.status}`);
       console.log("SOS report sent successfully.");
     } catch (e) {
       console.error("Error logging SOS alert to server:", e);

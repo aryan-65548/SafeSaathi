@@ -1,7 +1,8 @@
 from datetime import datetime
+
 from geoalchemy2 import Geometry
+from sqlalchemy import Column, DateTime, Float, Integer, String
 from sqlalchemy.orm import declarative_base
-from sqlalchemy import Column, Integer, Float, String, DateTime
 
 Base = declarative_base()
 
@@ -38,3 +39,4 @@ class HistoricalIncident(Base):
     occurred_at = Column(DateTime, nullable=False)
     category = Column(String, nullable=True)
     severity_weight = Column(Float, nullable=False, default=1.0)
+    source_id = Column(String, nullable=True, unique=True)  # Redis stream ID; NULL for seeded rows

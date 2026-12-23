@@ -1,11 +1,13 @@
 import os
 import sys
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import networkx as nx
 import osmnx as ox
+
 from app.graph_loader import load_surat_graph
-from app.risk_lookup import load_risk_lookup, attach_risk_to_graph
+from app.risk_lookup import attach_risk_to_graph, load_risk_lookup
 from app.routing import compute_costs
 
 ORIGIN = (21.2055, 72.8311)   # Surat railway station area

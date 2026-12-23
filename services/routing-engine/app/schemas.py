@@ -1,5 +1,6 @@
-from typing import List, Tuple, Optional
-from pydantic import BaseModel
+from typing import Optional
+
+from pydantic import BaseModel, Field
 
 
 class RouteRequest(BaseModel):
@@ -25,16 +26,16 @@ class RouteVariant(BaseModel):
     eta_minutes: float
     risk_score: float
     safety_pct: float
-    path: List[Tuple[float, float]]
-    steps: List[RouteStep]
+    path: list[tuple[float, float]]
+    steps: list[RouteStep]
 
 
 class RouteResponse(BaseModel):
-    variants: List[RouteVariant]
+    variants: list[RouteVariant]
 
 class IncidentReport(BaseModel):
-    lat: float
-    lon: float
-    category: str = "unspecified"
-    severity_weight: float = 1.0
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    category: str = Field("unspecified", max_length=50)
+    severity_weight: float = Field(1.0, gt=0, le=5)
 
