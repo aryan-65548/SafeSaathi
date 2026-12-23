@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal, Optional
 from fastapi import FastAPI, Depends, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -9,7 +10,7 @@ import redis
 from app.config import settings
 from app.models import IncidentReportModel
 from app.token_verify import get_current_user
-from app.nlp_engine import redact_pii, classify_incident, extract_timeline
+from app.nlp_engine import CATEGORIES, redact_pii, classify_incident, extract_timeline
 from app.pdf import build_report_pdf
 
 # Database Connection Setup
@@ -42,12 +43,15 @@ def get_db():
     finally:
         db.close()
 
+Category = Literal[tuple(CATEGORIES)]
+
 # Pydantic schemas
 class IncidentReportCreate(BaseModel):
     raw_text: str
     lat: float
     lon: float
     anonymous: bool = True
+    category: Optional[Category] = None  # the reporter's own choice; detected from the text if left out
 
 def redacted_view(report: IncidentReportModel):
     """
@@ -74,7 +78,7 @@ def report_incident(
 
     # NLP processing pipeline
     redacted = redact_pii(payload.raw_text)
-    nlp_results = classify_incident(payload.raw_text)
+    nlp_results = classify_incident(payload.raw_text, payload.category)
     timeline_extracted = extract_timeline(redacted)
 
     # Save to database
@@ -112,6 +116,7 @@ def report_incident(
     return {
         "id": report.id,
         "category": report.category,
+        "category_confident": nlp_results["confident"],
         "severity": report.severity,
         "redacted_text": report.redacted_text,
         "timeline": report.timeline,

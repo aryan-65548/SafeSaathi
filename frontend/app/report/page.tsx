@@ -23,6 +23,8 @@ const ReportMap = dynamic(() => import("@/components/ReportMap"), {
 
 const REPORTING_API = process.env.NEXT_PUBLIC_REPORTING_API || "http://localhost:8003";
 
+const CATEGORIES = ["sexual-assault", "assault", "stalking", "theft", "eve-teasing", "harassment"];
+
 export default function ReportPage() {
   const { user, loading, apiFetch } = useAuth();
   const router = useRouter();
@@ -30,6 +32,7 @@ export default function ReportPage() {
   // Form states
   const [rawText, setRawText] = useState("");
   const [location, setLocation] = useState<{ lat: number; lon: number } | null>(null);
+  const [category, setCategory] = useState(""); // empty = detect from the text
   const [anonymous, setAnonymous] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -159,7 +162,8 @@ export default function ReportPage() {
           raw_text: rawText,
           lat: location.lat,
           lon: location.lon,
-          anonymous
+          anonymous,
+          category: category || undefined
         })
       });
 
@@ -167,6 +171,7 @@ export default function ReportPage() {
         const data = await res.json();
         setLastSubmission(data);
         setRawText("");
+        setCategory("");
         setLocation(null);
         // Refresh incidents feed
         fetchIncidents();
@@ -243,8 +248,8 @@ export default function ReportPage() {
     return matchesSearch && matchesCategory;
   });
 
-  // Unique categories for filtering
-  const categories = ["all", ...Array.from(new Set(incidents.map(i => i.category.toLowerCase())))];
+  // Every known category, plus any older ones still in the feed
+  const categories = Array.from(new Set([...CATEGORIES, ...incidents.map(i => i.category.toLowerCase())]));
 
   // Helper colors
   const getSeverityColor = (sev: number) => {
@@ -331,6 +336,23 @@ export default function ReportPage() {
               </div>
 
               <div>
+                <label htmlFor="category" className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                  What happened?
+                </label>
+                <select
+                  id="category"
+                  value={category}
+                  onChange={e => setCategory(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-blue-500 capitalize"
+                >
+                  <option value="">Not sure, detect from my description</option>
+                  {CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>{cat.replace("-", " ")}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5 flex justify-between">
                   <span>Incident Location</span>
                   {location ? (
@@ -400,13 +422,16 @@ export default function ReportPage() {
             <div className="p-6 bg-slate-900/60 border border-emerald-500/20 rounded-2xl shadow-xl space-y-4 animate-fadeIn">
               <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
                 <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-                <span>NLP Ingestion Verification</span>
+                <span>Report Submitted</span>
               </div>
               
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-850">
                   <div className="text-[10px] text-slate-500 uppercase font-bold mb-1">Category</div>
                   <span className="font-bold text-blue-400">{lastSubmission.category.toUpperCase()}</span>
+                  {!lastSubmission.category_confident && (
+                    <div className="text-[10px] text-slate-500 mt-1">Our best guess. We couldn&apos;t tell from the description.</div>
+                  )}
                 </div>
                 <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-850">
                   <div className="text-[10px] text-slate-500 uppercase font-bold mb-1">Severity Level</div>
@@ -477,8 +502,8 @@ export default function ReportPage() {
                   className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-slate-400 outline-none focus:border-slate-700 capitalize"
                 >
                   <option value="all">All Categories</option>
-                  {categories.filter(c => c !== "all").map(cat => (
-                    <option key={cat} value={cat}>{cat}</option>
+                  {categories.map(cat => (
+                    <option key={cat} value={cat}>{cat.replace("-", " ")}</option>
                   ))}
                 </select>
               </div>

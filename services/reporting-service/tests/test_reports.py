@@ -55,3 +55,16 @@ def test_pdf_never_fetches_addresses_from_a_report(api):
 @pytest.mark.parametrize("story", ["He stood < 5 metres away <b and shouted", "R&D office &amp; <para>", "one\ntwo", "x" * 5000], ids=["tag", "ampersand", "newline", "long"])
 def test_pdf_accepts_any_text(api, story):
     assert api.pdf(api.report(story).json()["id"]).content.startswith(b"%PDF")
+
+
+# Category
+
+def test_the_reporters_category_wins(api):
+    story = "Someone in a white car asked for directions"
+    detected = api.report(story).json()
+    assert (detected["category"], detected["category_confident"]) == ("harassment", False)
+    chosen = api.report(story, category="stalking").json()
+    assert (chosen["category"], chosen["category_confident"]) == ("stalking", True)
+    # Details in the text still count
+    assert api.report("He had a knife", category="theft").json()["severity"] == 5
+    assert api.report(story, category="nonsense").status_code == 422

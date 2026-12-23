@@ -1,5 +1,5 @@
 import re
-from typing import Dict, Any
+from typing import Any, Dict, Optional
 
 # Simple regex-based PII Redactor
 EMAIL_REGEX = re.compile(r"[\w\.-]+@[\w\.-]+\.\w+")
@@ -16,26 +16,29 @@ CATEGORY_PATTERNS = {
         r"rap(?:e|ed|es|ing|ist)", r"molest\w*", r"grop(?:e|ed|es|ing)", r"fondl\w*", r"sexual(?:ly)? (?:assault|abus)\w*",
         r"touch(?:ed|es|ing)? (?:me|my|her|us|him|girls|women)", r"without (?:my |her |his )?consent",
         r"(?:tried to|forcibly|forced to) kiss", r"kissed me", r"(?:tore|removed|pulled) (?:my|her) (?:clothes|dress|shirt|dupatta)",
+        r"rubb(?:ed|ing) (?:himself|against)", r"flash(?:ed|ing) (?:me|us|at)", r"expos(?:ed|ing) himself", r"private parts?",
+        r"hands? (?:on|up) my \w+", r"grabb(?:ed|ing) (?:my|her) (?:waist|breasts?|chest|bottom|butt|thigh)",
     ],
     "assault": [
         r"hit(?:s|ting)?", r"beat(?:s|en|ing)?", r"slap\w*", r"punch(?:ed|es|ing)?", r"kick(?:ed|s|ing)?", r"push(?:ed|es|ing)",
-        r"attack\w*", r"assault\w*", r"stab(?:s|bed|bing)?", r"injur\w*", r"hurt", r"acid", r"strangl\w*", r"chok(?:ed|ing)",
+        r"attack\w*", r"assault\w*", r"stab(?:s|bed|bing)?", r"injur\w*", r"hurt", r"acid", r"strangl\w*", r"dragg(?:ed|ing)", r"thrash\w*", r"twist(?:ed|ing) my", r"pulled my hair", r"fight(?:ing)?", r"chok(?:ed|ing)",
     ],
     "stalking": [
-        r"stalk\w*", r"follow(?:ed|s|ing) (?:me|us|her|him|my|behind|girls|women)", r"chas(?:ed|es|ing)", r"behind me",
+        r"stalk\w*", r"follow(?:ed|s|ing) (?:me|us|her|him|my|behind|girls|women)", r"chas(?:ed|es|ing)", r"behind me", r"tail(?:ed|ing)", r"show(?:s|ed|ing) up at", r"spying", r"coming after me",
         r"track(?:ed|s|ing) (?:me|my|her)", r"wait(?:s|ed|ing)? outside (?:my|her|our)",
     ],
     "theft": [
         r"st(?:ole|olen|eal|eals|ealing)", r"snatch\w*", r"rob(?:bed|s|bing|bery)?", r"theft", r"thie(?:f|ves)",
-        r"pick(?:ed)? ?(?:my )?pocket\w*", r"broke into", r"burgl\w*", r"loot(?:ed|ing)",
+        r"pick(?:ed)? ?(?:my )?pocket\w*", r"broke into", r"burgl\w*", r"loot(?:ed|ing)", r"(?:went|is|gone) missing",
+        r"(?:grabbed|took|taken) (?:my|her|our) (?:\w+ )?(?:purse|bag|phone|mobile|wallet|chain|jewell?ery|money|laptop)",
     ],
     "eve-teasing": [
         r"eve[- ]?teas\w*", r"whistl\w*", r"leer\w*", r"cat[- ]?call\w*", r"star(?:ed|es|ing) at", r"lewd", r"obscene",
-        r"vulgar", r"indecent", r"pass(?:ed|es|ing) (?:\w+ )?(?:comment|remark)s?",
+        r"vulgar", r"indecent", r"wink(?:ed|s|ing)", r"dirty (?:sounds|looks|gestures)", r"hoot(?:ed|s|ing)?", r"pass(?:ed|es|ing) (?:\w+ )?(?:comment|remark)s?",
     ],
     "harassment": [
         r"harass\w*", r"verbal(?:ly)?", r"abus(?:ed|es|ing|ive)", r"teas(?:ed|es|ing)", r"threat\w*", r"blackmail\w*",
-        r"shout(?:ed|s|ing) at", r"bad language", r"comments?", r"remarks?",
+        r"shout(?:ed|s|ing) at", r"bad language", r"inappropriate", r"(?:obscene|dirty|unwanted) (?:messages|calls|jokes)", r"rumou?rs", r"swear(?:s|ing)?", r"comments?", r"remarks?",
     ],
 }
 CATEGORIES = list(CATEGORY_PATTERNS)
@@ -48,7 +51,7 @@ def _any(patterns):
 
 CATEGORY_REGEXES = {cat: [_any([p]) for p in patterns] for cat, patterns in CATEGORY_PATTERNS.items()}
 EXTREME = _any([
-    r"weapons?", r"kni(?:fe|ves)", r"guns?", r"gunpoint", r"pistols?", r"revolvers?", r"swords?", r"acid", r"rap(?:e|ed|es|ing)",
+    r"weapons?", r"kni(?:fe|ves)", r"guns?", r"gunpoint", r"pistols?", r"revolvers?", r"swords?", r"blades?", r"iron rod", r"acid", r"rap(?:e|ed|es|ing)",
     r"stab(?:bed|bing)?", r"kill(?:ed)? (?:me|her|him|us|them)", r"bleed\w*", r"unconscious", r"kidnap\w*", r"abduct\w*",
     r"hospitali[sz]ed", r"(?:in|to) (?:the )?hospital",
 ])
@@ -66,27 +69,33 @@ def redact_pii(text: str) -> str:
     redacted = PHONE_REGEX.sub("[REDACTED_PHONE]", redacted)
     return redacted
 
-def classify_incident(text: str) -> Dict[str, Any]:
+def classify_incident(text: str, category: Optional[str] = None) -> Dict[str, Any]:
     """
-    Keyword rules, not a trained model. Returns the category and a severity
-    from 1 to 5: the category sets the starting point, details can raise it.
+    Keyword rules, not a trained model. They miss a lot of ordinary phrasing,
+    so the reporter's own choice of category should win. `confident` is False
+    when nothing matched. Severity is 1 to 5: the category sets the starting
+    point, details can raise it.
     """
     text = NEGATED.sub(" ", text.lower().replace("\u2019", "'"))
     scores = {cat: sum(bool(p.search(text)) for p in patterns) for cat, patterns in CATEGORY_REGEXES.items()}
 
-    if scores["sexual-assault"]:
-        category = "sexual-assault"  # never outvoted by milder words in the same report
-    else:
-        category = max(scores, key=scores.get)  # on a tie, the first and most serious one
-    if not any(scores.values()):
-        category = "harassment"
+    confident = category is not None or any(scores.values())
 
-    severity = BASE_SEVERITY[category] if any(scores.values()) else 2
+    if category is None:
+        if scores["sexual-assault"]:
+            category = "sexual-assault"  # never outvoted by milder words in the same report
+        elif confident:
+            category = max(scores, key=scores.get)  # on a tie, the first and most serious one
+        else:
+            category = "harassment"
+
+    # Not recognizing a report doesn't make it mild, so it gets the middle value too
+    severity = BASE_SEVERITY[category]
     if FRIGHTENED.search(text):
         severity = max(severity, 4)
     if EXTREME.search(text):
         severity = 5
-    return {"category": category, "severity": severity}
+    return {"category": category, "severity": severity, "confident": confident}
 
 def extract_timeline(text: str) -> Dict[str, Any]:
     """
