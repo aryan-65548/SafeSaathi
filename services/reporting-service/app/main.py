@@ -76,6 +76,14 @@ class IncidentReportCreate(BaseModel):
             raise ValueError("Only incidents from the last year can be reported")
         return min(value, now)
 
+def public_location(report: IncidentReportModel):
+    """Rounded to about 100 m, so a report doesn't point at someone's front door."""
+    return round(report.lat, 3), round(report.lon, 3)
+
+def public_time(report: IncidentReportModel):
+    """To the hour: an exact time and place can identify the person who reported it."""
+    return (report.occurred_at or report.created_at).replace(minute=0, second=0, microsecond=0)
+
 def redacted_view(report: IncidentReportModel):
     """
     The text and timeline that are safe to show other users. Computed on read
@@ -177,21 +185,22 @@ def list_incidents(
     response_list = []
     for inc in incidents:
         redacted_text, timeline = redacted_view(inc)
+        lat, lon = public_location(inc)
         response_list.append({
             "id": inc.id,
             "anonymous": inc.anonymous,
             "category": inc.category,
             "severity": inc.severity,
-            "lat": inc.lat,
-            "lon": inc.lon,
+            "lat": lat,
+            "lon": lon,
             "redacted_text": redacted_text,
             "timeline": timeline,
             "upvotes": inc.upvotes,
             "downvotes": inc.downvotes,
             "my_vote": my_votes.get(inc.id, 0),
             # "Z" marks these as UTC; without it browsers assume local time
-            "occurred_at": (inc.occurred_at or inc.created_at).isoformat() + "Z",
-            "created_at": inc.created_at.isoformat() + "Z"
+            "occurred_at": public_time(inc).isoformat() + "Z",
+            "created_at": inc.created_at.replace(minute=0, second=0, microsecond=0).isoformat() + "Z"
         })
     return response_list
 
@@ -244,7 +253,7 @@ def get_incident_pdf(
 
     redacted_text, timeline = redacted_view(report)
 
-    pdf_bytes = build_report_pdf(report, redacted_text, timeline)
+    pdf_bytes = build_report_pdf(report, redacted_text, timeline, public_location(report), public_time(report))
 
     return Response(
         content=pdf_bytes,

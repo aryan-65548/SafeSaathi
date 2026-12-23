@@ -30,6 +30,21 @@ def test_phone_number_is_never_shown(api, database, monkeypatch):
         assert "43210" not in output
 
 
+def test_exact_location_and_reporter_are_never_shown(api, database, monkeypatch):
+    shown = []
+    paragraph = pdf.Paragraph
+    monkeypatch.setattr(pdf, "Paragraph", lambda t, style: (shown.append(t), paragraph(t, style))[1])
+    api.user = {"user_id": 7654321, "role": "user"}
+    report_id = api.report(lat=21.170325, lon=72.831059, anonymous=False).json()["id"]
+    api.pdf(report_id)
+    for output in (api.client.get("/incidents").text, " ".join(shown)):
+        assert "21.17" in output
+        assert "21.1703" not in output
+        assert "7654321" not in output
+    with database.connect() as conn:  # the risk map still gets the exact place
+        assert conn.execute(text("SELECT lat FROM incident_reports_service")).scalar() == 21.170325
+
+
 # PDF export
 
 def test_pdf_never_fetches_addresses_from_a_report(api):
@@ -155,7 +170,7 @@ def test_incident_time_reaches_the_risk_map(api):
     [(_, message)] = main.r_client.xrange(main.STREAM)
     assert datetime.fromisoformat(message["occurred_at"]) == night.replace(tzinfo=None)
     [listed] = api.client.get("/incidents").json()
-    assert datetime.fromisoformat(listed["occurred_at"].replace("Z", "+00:00")) == night
+    assert datetime.fromisoformat(listed["occurred_at"].replace("Z", "+00:00")) == night.replace(minute=0)
 
 
 @pytest.mark.parametrize("offset", [timedelta(hours=1), timedelta(days=-400)])

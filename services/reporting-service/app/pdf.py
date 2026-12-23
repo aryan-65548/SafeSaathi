@@ -41,18 +41,18 @@ def details_table(rows, background, border):
     return table
 
 
-def build_report_pdf(report, text, timeline) -> bytes:
-    """`text` and `timeline` must already be redacted."""
+def build_report_pdf(report, text, timeline, location, occurred_at) -> bytes:
+    """Any user can download this, so pass only redacted text and the public location and time."""
     story = [
         plain(f"SafeSaathi Incident Report #{report.id}", TITLE),
         plain(f"Generated on: {datetime.utcnow():%Y-%m-%d %H:%M:%S} UTC | Anonymized Document", SUBTITLE),
         details_table([
             ("Category", report.category.upper()),
             ("Severity Level", f"{report.severity} / 5"),
-            ("Coordinates", f"Lat: {report.lat:.4f}, Lon: {report.lon:.4f}"),
-            ("Date of Incident", f"{india_time(report.occurred_at or report.created_at):%Y-%m-%d %H:%M} IST"),
-            ("Date Reported", f"{india_time(report.created_at):%Y-%m-%d %H:%M} IST"),
-            ("Privacy Mode", "ANONYMOUS REPORT" if report.anonymous else f"User ID: {report.user_id}"),
+            ("Coordinates", f"Lat: {location[0]:.3f}, Lon: {location[1]:.3f} (approximate)"),
+            ("Date of Incident", f"{india_time(occurred_at):%Y-%m-%d %H:%M} IST (approximate)"),
+            ("Date Reported", f"{india_time(report.created_at):%Y-%m-%d}"),
+            ("Privacy Mode", "ANONYMOUS REPORT" if report.anonymous else "Reported from an account"),
         ], "#f8fafc", "#e2e8f0"),
         Spacer(1, 20),
         plain("Event Timeline", HEADING),

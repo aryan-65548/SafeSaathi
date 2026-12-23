@@ -10,6 +10,17 @@ PHONE_REGEX = re.compile(
     r"|(?<!\d)(?:\(0\d{2,4}\)|0\d{2,4})[\s-]?\d{6,8}(?!\d)"          # landline with area code
 )
 
+NAME_REGEX = re.compile(
+    r"\b(name(?:'s| is| was)|named)\s+\w+(?:\s+(?!(?:and|i|he|she|who|from|is|was|at|in|on|near|but|the|my)\b)\w+)?", re.IGNORECASE)
+TITLED_NAME_REGEX = re.compile(r"\b(?:Mr|Mrs|Ms|Miss|Dr|Shri|Smt)\.?\s+[A-Z]\w+(?:\s+[A-Z]\w+)?")
+ADDRESS_REGEX = re.compile(
+    r"\b((?:i|we|he|she|they) (?:live|stay|reside)s? (?:at|in|on|near)|address is)\s+"
+    r"[^.,;\n]+?(?=[.,;\n]|$| and | but | when )", re.IGNORECASE)
+HOUSE_REGEX = re.compile(r"\b(?:flat|house|plot|bungalow|room)\s*(?:no\.?|number|#)?\s*(?:[A-Z]-?)?\d+\w*", re.IGNORECASE)
+STATES = "AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TN|TR|TS|UK|UP|WB"
+PLATE_REGEX = re.compile(
+    rf"\b(?:(?:{STATES})[ -]?\d{{1,2}}[ -]?[A-Z]{{1,3}}[ -]?\d{{4}}|(?:{STATES.lower()})\d{{1,2}}[a-z]{{1,3}}\d{{4}})\b")
+
 # Whole words only: matching inside words once made "white car" an assault ("hit").
 # In order of importance, which settles ties.
 CATEGORY_PATTERNS = {
@@ -64,10 +75,17 @@ NEGATED = re.compile(
 
 def redact_pii(text: str) -> str:
     """
-    Redacts emails and phone numbers from free text. Names and addresses are not detected.
+    Redacts emails, phone numbers, vehicle plates, and names and addresses that
+    are introduced by a phrase such as "my name is" or "I live at". Other names
+    are not recognized, so the form asks people to leave them out.
     """
     redacted = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
     redacted = PHONE_REGEX.sub("[REDACTED_PHONE]", redacted)
+    redacted = PLATE_REGEX.sub("[REDACTED_VEHICLE]", redacted)
+    redacted = NAME_REGEX.sub(r"\1 [REDACTED_NAME]", redacted)
+    redacted = TITLED_NAME_REGEX.sub("[REDACTED_NAME]", redacted)
+    redacted = ADDRESS_REGEX.sub(r"\1 [REDACTED_ADDRESS]", redacted)
+    redacted = HOUSE_REGEX.sub("[REDACTED_ADDRESS]", redacted)
     return redacted
 
 def classify_incident(text: str, category: Optional[str] = None) -> Dict[str, Any]:

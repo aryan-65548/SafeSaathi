@@ -278,7 +278,7 @@ export default function ReportPage() {
         </Link>
         <div className="flex items-center gap-1.5 text-xs text-blue-400 font-bold bg-blue-500/10 border border-blue-500/20 rounded-full px-3 py-1">
           <Cpu className="w-3.5 h-3.5" />
-          <span>Safety Reporting Hub (NLP Verified)</span>
+          <span>Safety Reporting Hub</span>
         </div>
       </div>
 
@@ -291,7 +291,7 @@ export default function ReportPage() {
               <span>Report Threat Incident</span>
             </h1>
             <p className="text-xs text-slate-500 mb-4">
-              Enter details below. Incident narratives are parsed using a local NER model to redact personal data (PII).
+              Others see your description, a rough location and the hour, never your name. Please don&apos;t name other people.
             </p>
 
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -324,7 +324,7 @@ export default function ReportPage() {
                 </div>
                 <textarea
                   className="w-full h-32 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500 transition-all duration-200 resize-none"
-                  placeholder="Describe what occurred. PII such as email addresses, phone numbers, and names will be redacted automatically..."
+                  placeholder="Describe what happened. Phone numbers, emails, vehicle plates, and phrases like &quot;my name is...&quot; or &quot;I live at...&quot; are hidden automatically."
                   maxLength={5000}
                   value={rawText}
                   onChange={e => setRawText(e.target.value)}
@@ -457,7 +457,7 @@ export default function ReportPage() {
 
               {lastSubmission.timeline && (
                 <div className="bg-slate-950 p-3 rounded-xl border border-slate-850 space-y-2">
-                  <div className="text-[10px] text-slate-500 uppercase font-bold">Extracted NER Timeline</div>
+                  <div className="text-[10px] text-slate-500 uppercase font-bold">Extracted Timeline</div>
                   <div className="grid grid-cols-2 gap-2 text-[10px]">
                     <div className="flex flex-col"><span className="text-slate-500">WHO</span><span className="font-semibold text-slate-300">{lastSubmission.timeline.who || "Unknown"}</span></div>
                     <div className="flex flex-col"><span className="text-slate-500">WHAT</span><span className="font-semibold text-slate-300">{lastSubmission.timeline.what || "Unknown"}</span></div>
@@ -604,12 +604,12 @@ export default function ReportPage() {
                         ) : (
                           <span className="flex items-center gap-1 text-[9px] text-emerald-500/80 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10">
                             <User className="w-2.5 h-2.5" />
-                            <span>User #{inc.id}</span>
+                            <span>From an account</span>
                           </span>
                         )}
                         <span className="flex items-center gap-1 text-slate-400">
                           <MapPin className="w-3 h-3 text-slate-500" />
-                          <span>{inc.lat.toFixed(4)}, {inc.lon.toFixed(4)}</span>
+                          <span>{inc.lat.toFixed(3)}, {inc.lon.toFixed(3)}</span>
                         </span>
                       </div>
 
