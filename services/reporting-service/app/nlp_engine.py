@@ -9,14 +9,54 @@ PHONE_REGEX = re.compile(
     r"|(?<!\d)(?:\(0\d{2,4}\)|0\d{2,4})[\s-]?\d{6,8}(?!\d)"          # landline with area code
 )
 
-# Basic dictionary rules for zero-shot classification
-CATEGORY_KEYWORDS = {
-    "harassment": ["harass", "verbally", "abused", "teasing", "comment", "shouted", "passed", "remarks"],
-    "theft": ["stole", "snatched", "robbed", "theft", "chain", "purse", "pickpocket", "thief"],
-    "assault": ["hit", "beat", "slapped", "attacked", "pushed", "assaulted", "injured", "hurt"],
-    "stalking": ["followed", "stalked", "chased", "tracking", "behind me", "kept following"],
-    "eve-teasing": ["eve-teasing", "whistled", "leering", "catcall", "staring", "indecent"],
+# Whole words only: matching inside words once made "white car" an assault ("hit").
+# In order of importance, which settles ties.
+CATEGORY_PATTERNS = {
+    "sexual-assault": [
+        r"rap(?:e|ed|es|ing|ist)", r"molest\w*", r"grop(?:e|ed|es|ing)", r"fondl\w*", r"sexual(?:ly)? (?:assault|abus)\w*",
+        r"touch(?:ed|es|ing)? (?:me|my|her|us|him|girls|women)", r"without (?:my |her |his )?consent",
+        r"(?:tried to|forcibly|forced to) kiss", r"kissed me", r"(?:tore|removed|pulled) (?:my|her) (?:clothes|dress|shirt|dupatta)",
+    ],
+    "assault": [
+        r"hit(?:s|ting)?", r"beat(?:s|en|ing)?", r"slap\w*", r"punch(?:ed|es|ing)?", r"kick(?:ed|s|ing)?", r"push(?:ed|es|ing)",
+        r"attack\w*", r"assault\w*", r"stab(?:s|bed|bing)?", r"injur\w*", r"hurt", r"acid", r"strangl\w*", r"chok(?:ed|ing)",
+    ],
+    "stalking": [
+        r"stalk\w*", r"follow(?:ed|s|ing) (?:me|us|her|him|my|behind|girls|women)", r"chas(?:ed|es|ing)", r"behind me",
+        r"track(?:ed|s|ing) (?:me|my|her)", r"wait(?:s|ed|ing)? outside (?:my|her|our)",
+    ],
+    "theft": [
+        r"st(?:ole|olen|eal|eals|ealing)", r"snatch\w*", r"rob(?:bed|s|bing|bery)?", r"theft", r"thie(?:f|ves)",
+        r"pick(?:ed)? ?(?:my )?pocket\w*", r"broke into", r"burgl\w*", r"loot(?:ed|ing)",
+    ],
+    "eve-teasing": [
+        r"eve[- ]?teas\w*", r"whistl\w*", r"leer\w*", r"cat[- ]?call\w*", r"star(?:ed|es|ing) at", r"lewd", r"obscene",
+        r"vulgar", r"indecent", r"pass(?:ed|es|ing) (?:\w+ )?(?:comment|remark)s?",
+    ],
+    "harassment": [
+        r"harass\w*", r"verbal(?:ly)?", r"abus(?:ed|es|ing|ive)", r"teas(?:ed|es|ing)", r"threat\w*", r"blackmail\w*",
+        r"shout(?:ed|s|ing) at", r"bad language", r"comments?", r"remarks?",
+    ],
 }
+CATEGORIES = list(CATEGORY_PATTERNS)
+BASE_SEVERITY = {"sexual-assault": 4, "assault": 4, "stalking": 3, "theft": 3, "eve-teasing": 2, "harassment": 3}
+
+
+def _any(patterns):
+    return re.compile(r"\b(?:" + "|".join(patterns) + r")\b")
+
+
+CATEGORY_REGEXES = {cat: [_any([p]) for p in patterns] for cat, patterns in CATEGORY_PATTERNS.items()}
+EXTREME = _any([
+    r"weapons?", r"kni(?:fe|ves)", r"guns?", r"gunpoint", r"pistols?", r"revolvers?", r"swords?", r"acid", r"rap(?:e|ed|es|ing)",
+    r"stab(?:bed|bing)?", r"kill(?:ed)? (?:me|her|him|us|them)", r"bleed\w*", r"unconscious", r"kidnap\w*", r"abduct\w*",
+    r"hospitali[sz]ed", r"(?:in|to) (?:the )?hospital",
+])
+FRIGHTENED = _any([r"afraid", r"scared", r"terrified", r"ran away", r"scream\w*", r"crying"])
+# "No one was hurt" must not count as someone being hurt
+NEGATED = re.compile(
+    r"\b(?:no ?one|nobody|not|never|\w+n't)(?: \w+){0,1} (?:hurt|injured|hit|attacked|robbed|touched|harmed|beaten)\b"
+)
 
 def redact_pii(text: str) -> str:
     """
@@ -28,42 +68,25 @@ def redact_pii(text: str) -> str:
 
 def classify_incident(text: str) -> Dict[str, Any]:
     """
-    Simulates NLP classifier using keyword density matching.
-    Returns:
-        category: str
-        severity: int (1 to 5)
+    Keyword rules, not a trained model. Returns the category and a severity
+    from 1 to 5: the category sets the starting point, details can raise it.
     """
-    text_lower = text.lower()
-    scores = {cat: 0 for cat in CATEGORY_KEYWORDS}
-    
-    for cat, keywords in CATEGORY_KEYWORDS.items():
-        for kw in keywords:
-            if kw in text_lower:
-                scores[cat] += 1
+    text = NEGATED.sub(" ", text.lower().replace("\u2019", "'"))
+    scores = {cat: sum(bool(p.search(text)) for p in patterns) for cat, patterns in CATEGORY_REGEXES.items()}
 
-    # Default fallback
-    category = "harassment"
-    max_score = 0
-    for cat, score in scores.items():
-        if score > max_score:
-            max_score = score
-            category = cat
+    if scores["sexual-assault"]:
+        category = "sexual-assault"  # never outvoted by milder words in the same report
+    else:
+        category = max(scores, key=scores.get)  # on a tie, the first and most serious one
+    if not any(scores.values()):
+        category = "harassment"
 
-    # Severity scoring logic
-    severity = 3
-    if any(w in text_lower for w in ["weapon", "knife", "gun", "bleeding", "severe", "threatened to kill", "hospital"]):
+    severity = BASE_SEVERITY[category] if any(scores.values()) else 2
+    if FRIGHTENED.search(text):
+        severity = max(severity, 4)
+    if EXTREME.search(text):
         severity = 5
-    elif any(w in text_lower for w in ["afraid", "scared", "ran away", "screamed", "crying"]):
-        severity = 4
-    elif any(w in text_lower for w in ["annoying", "staring", "uncomfortable"]):
-        severity = 2
-    elif any(w in text_lower for w in ["info", "question", "general"]):
-        severity = 1
-
-    return {
-        "category": category,
-        "severity": severity
-    }
+    return {"category": category, "severity": severity}
 
 def extract_timeline(text: str) -> Dict[str, Any]:
     """
@@ -76,31 +99,28 @@ def extract_timeline(text: str) -> Dict[str, Any]:
     when_val = "unknown time"
     time_indicators = ["night", "morning", "afternoon", "evening", "yesterday", "today", "pm", "am", "clock"]
     for t in time_indicators:
-        if t in text_lower:
-            match = re.search(r"([^.\n]*?" + t + r"[^.\n]*)", text_lower)
-            if match:
-                when_val = match.group(0).strip()
-                break
+        match = re.search(r"([^.\n]*?\b" + t + r"\b[^.\n]*)", text_lower)
+        if match:
+            when_val = match.group(0).strip()
+            break
 
     # Try to find "who" indicators
     who_val = "unknown actor"
     who_indicators = ["man", "boy", "group", "men", "boys", "biker", "driver", "stranger"]
     for w in who_indicators:
-        if w in text_lower:
-            match = re.search(r"([^.\n]*?" + w + r"[^.\n]*)", text_lower)
-            if match:
-                who_val = match.group(0).strip()
-                break
+        match = re.search(r"([^.\n]*?\b" + w + r"\b[^.\n]*)", text_lower)
+        if match:
+            who_val = match.group(0).strip()
+            break
 
     # Try to find "where" indicators
     where_val = "unknown location"
     where_indicators = ["near", "at", "outside", "opposite", "road", "street", "bridge", "station", "market", "circle"]
     for wh in where_indicators:
-        if wh in text_lower:
-            match = re.search(r"([^.\n]*?" + wh + r"[^.\n]*)", text_lower)
-            if match:
-                where_val = match.group(0).strip()
-                break
+        match = re.search(r"([^.\n]*?\b" + wh + r"\b[^.\n]*)", text_lower)
+        if match:
+            where_val = match.group(0).strip()
+            break
 
     return {
         "who": who_val[:100],
