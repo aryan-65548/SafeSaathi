@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, text
 
 from app.config import settings
 from app.auth_routes import router as auth_router
-from app.security_middleware import BasicSecurityMiddleware
+from app.security_middleware import BodySizeLimitMiddleware
 
 app = FastAPI(title="SafeSaathi API Gateway")
 
@@ -15,7 +15,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
-app.add_middleware(BasicSecurityMiddleware)
+app.add_middleware(BodySizeLimitMiddleware)
 
 app.include_router(auth_router)
 

@@ -1,42 +1,33 @@
-import re
-from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
-SUSPICIOUS_PATTERNS = [
-    re.compile(r"(\bunion\b.*\bselect\b)", re.IGNORECASE),
-    re.compile(r"(--|;--|;\s*drop\s)", re.IGNORECASE),
-    re.compile(r"<\s*script", re.IGNORECASE),
-    re.compile(r"javascript\s*:", re.IGNORECASE),
-    re.compile(r"\bor\b\s+['\"]?1['\"]?\s*=\s*['\"]?1", re.IGNORECASE),
-]
-
-MAX_BODY_BYTES = 1_000_000  # auth payloads are tiny; this is generous headroom
+MAX_BODY_BYTES = 64 * 1024  # login and profile requests are tiny
 
 
-class BasicSecurityMiddleware(BaseHTTPMiddleware):
+class BodySizeLimitMiddleware:
     """
-    Defense-in-depth at the gateway edge: rejects oversized bodies and
-    obviously malicious-looking payloads (classic SQLi/XSS patterns)
-    before they reach any business logic. This does NOT replace
-    parameterized queries (already used everywhere via SQLAlchemy) — it's
-    a belt-and-suspenders layer, not a substitute for query safety, and
-    not a claim to be a full production WAF.
+    Refuses oversized request bodies. The bytes are counted as they arrive, so
+    leaving out the content-length header or lying in it doesn't get around it.
     """
-    async def dispatch(self, request: Request, call_next):
-        content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > MAX_BODY_BYTES:
-            return JSONResponse({"detail": "Request body too large"}, status_code=413)
 
-        if request.method in ("POST", "PUT", "PATCH"):
-            body = await request.body()
-            text = body.decode("utf-8", errors="ignore")
-            for pattern in SUSPICIOUS_PATTERNS:
-                if pattern.search(text):
-                    return JSONResponse({"detail": "Request rejected by security filter"}, status_code=400)
+    def __init__(self, app):
+        self.app = app
 
-            async def receive():
-                return {"type": "http.request", "body": body}
-            request._receive = receive
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        return await call_next(request)
+        messages, size, more = [], 0, True
+        while more:
+            message = await receive()
+            messages.append(message)
+            size += len(message.get("body", b""))
+            more = message.get("more_body", False)
+            if size > MAX_BODY_BYTES:
+                await JSONResponse({"detail": "Request body too large"}, status_code=413)(scope, receive, send)
+                return
+
+        async def replay():
+            return messages.pop(0) if messages else await receive()
+
+        await self.app(scope, replay, send)
