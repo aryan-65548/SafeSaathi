@@ -3,18 +3,6 @@ export interface Location {
   lon: number;
 }
 
-const SOS_EVENT = "safesaathi:sos";
-
-/** Opens the SOS screen, which is mounted once in the root layout. */
-export function openSos() {
-  window.dispatchEvent(new Event(SOS_EVENT));
-}
-
-export function onOpenSos(handler: () => void) {
-  window.addEventListener(SOS_EVENT, handler);
-  return () => window.removeEventListener(SOS_EVENT, handler);
-}
-
 /** The device's position, or null. Never a placeholder: help could be sent to the wrong place. */
 export function getCurrentLocation(): Promise<Location | null> {
   return new Promise((resolve) => {

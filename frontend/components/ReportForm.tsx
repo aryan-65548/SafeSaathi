@@ -3,8 +3,9 @@ import React, { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/app/context/AuthContext";
 import VoiceInput from "@/components/VoiceInput";
+import { refusalReason } from "@/lib/errors";
 import { categoryName, readableText } from "@/lib/format";
-import { CATEGORIES, refusalReason, REPORTING_API } from "@/lib/reports";
+import { CATEGORIES, REPORTING_API } from "@/lib/reports";
 import { getCurrentLocation, type Location } from "@/lib/sos";
 
 // Leaflet needs a browser, so the map can't be rendered on the server

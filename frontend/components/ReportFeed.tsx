@@ -2,8 +2,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/app/context/AuthContext";
+import { refusalReason } from "@/lib/errors";
 import { categoryName, incidentTime, readableText } from "@/lib/format";
-import { CATEGORIES, refusalReason, REPORTING_API, type Report } from "@/lib/reports";
+import { CATEGORIES, REPORTING_API, type Report } from "@/lib/reports";
 
 const PAGE_SIZE = 50;
 

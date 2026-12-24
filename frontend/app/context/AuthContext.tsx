@@ -1,6 +1,7 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { refusalReason } from "@/lib/errors";
 
 interface User {
   sub: string; // User ID
@@ -27,7 +28,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 const GATEWAY_API = process.env.NEXT_PUBLIC_GATEWAY_API || "http://localhost:8002";
 
-function decodeJwt(token: string): any {
+function decodeJwt(token: string): User | null {
   try {
     const base64Url = token.split(".")[1];
     const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
@@ -38,7 +39,7 @@ function decodeJwt(token: string): any {
         .join("")
     );
     return JSON.parse(jsonPayload);
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -47,7 +48,7 @@ function decodeJwt(token: string): any {
 const GUARDIAN_KEY = "guardian";
 
 function userFromToken(token: string): User | null {
-  const decoded: User | null = decodeJwt(token);
+  const decoded = decodeJwt(token);
   if (!decoded) return null;
   try {
     const guardian = JSON.parse(localStorage.getItem(GUARDIAN_KEY) || "null");
@@ -192,8 +193,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || "Invalid email or password");
+      throw new Error(await refusalReason(res, "We couldn't log you in. Please try again."));
     }
 
     const data = await res.json();
@@ -210,8 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || "Failed to sign up");
+      throw new Error(await refusalReason(res, "We couldn't create your account. Please try again."));
     }
   };
 
