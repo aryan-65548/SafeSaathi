@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getCurrentLocation, openSos, whatsAppAlertLink, type Location } from "@/lib/sos";
 import { 
-  MapPin, AlertOctagon, Scale, ShieldAlert, Users, 
+  MapPin, AlertOctagon, Scale, 
   LogOut, Shield, Map, Compass, Radio, User, Loader,
   Edit3, Check, X
 } from "lucide-react";
@@ -123,7 +123,7 @@ export default function DashboardPage() {
     },
     {
       title: "Report Safety Incident",
-      desc: "Anonymized, AI-powered text/voice reporting with PII auto-redaction.",
+      desc: "Report anonymously. Phone numbers, emails and plates are hidden automatically.",
       path: "/report",
       icon: AlertOctagon,
       color: "from-amber-500 to-orange-500",
@@ -140,26 +140,6 @@ export default function DashboardPage() {
       iconColor: "text-blue-400",
       status: "Active",
       statusColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
-    },
-    {
-      title: "Harassment Detection",
-      desc: "Toxicity detection model and gendered-harassment trend analytics.",
-      path: "/harassment",
-      icon: ShieldAlert,
-      color: "from-purple-500 to-pink-500",
-      iconColor: "text-purple-400",
-      status: "Active",
-      statusColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
-    },
-    {
-      title: "NGO & Community Hub",
-      desc: "Privacy-preserving hotspot trends and verified responder coordination.",
-      path: "/community",
-      icon: Users,
-      color: "from-cyan-500 to-sky-500",
-      iconColor: "text-cyan-400",
-      status: "Coming Soon",
-      statusColor: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
     },
   ];
 

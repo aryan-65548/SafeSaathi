@@ -4,7 +4,7 @@
 
 **An AI-powered safety companion that helps you get where you're going — the safe way.**
 
-Risk-aware routing · Incident reporting · Legal aid chatbot · Harassment detection · Live safety heatmaps
+Risk-aware routing · Incident reporting · Legal aid chatbot · Live safety heatmaps
 
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)](#)
 [![FastAPI](https://img.shields.io/badge/FastAPI-microservices-009688?logo=fastapi&logoColor=white)](#)
@@ -22,7 +22,7 @@ Most map apps answer one question: *what's the fastest way there?*
 
 SafeSaathi asks a second one: *what's the way there that won't get you hurt?*
 
-It's a safety-first platform built around **five independent services**, each doing one job well — plotting risk-aware routes, letting people report incidents anonymously, answering legal questions about personal safety, flagging harassment in messages, and visualizing danger zones on a live map.
+It's a safety-first platform built around **independent services**, each doing one job well — plotting risk-aware routes, letting people report incidents anonymously, answering legal questions about personal safety, and visualizing danger zones on a live map.
 
 > Currently calibrated for **Surat, Gujarat** (the routing graph is a real OSM road network of the city), but the architecture is city-agnostic.
 
@@ -38,7 +38,6 @@ It's a safety-first platform built around **five independent services**, each do
 | **Incident reporting** | Citizens report what happened, where and when. Phone numbers, emails, plates and common name/address phrases are redacted, and others only see a rough place and hour. One vote per person |
 | **Trust scoring** | One person can't fake a danger zone: reports count more when independent people confirm them, and less when they are repeated, disputed or from brand-new accounts |
 | **Legal aid assistant** | Finds the Indian laws that fit a situation, explains them in plain words and shows the exact wording. Urgent messages get helpline numbers first |
-| **Harassment detection** | Classifies chat/text messages for sexual harassment, threats, stalking, doxxing — via LLM with a regex-based offline fallback |
 | **Live risk heatmap** | City-wide danger zones scored on an H3 hexagon grid, pushed to the frontend in real time over WebSockets |
 | **SOS** | One tap to call 112 or open a WhatsApp message to your guardian with your location. It doesn't contact anyone automatically |
 | **Auth** | JWT auth with rotating refresh tokens, password reset by emailed OTP, account lockout, and rate limiting on auth endpoints |
@@ -58,7 +57,7 @@ flowchart TB
         RE["routing-engine<br/>risk-aware pathfinding"]
         RS["reporting-service<br/>incidents + PII redaction"]
         LA["legal-ai-service<br/>RAG legal chatbot"]
-        HD["harassment-detection<br/>text classifier"]
+        HD["harassment-detection<br/>text classifier, in progress"]
     end
 
     subgraph Data["Data layer"]
@@ -75,7 +74,6 @@ flowchart TB
     FE -->|routes, no login needed| RE
     FE -->|requests with JWT| RS
     FE -->|requests with JWT| LA
-    FE -->|requests with JWT| HD
 
     GW --> PG
     GW -->|rate-limit counters| RD
@@ -87,7 +85,7 @@ flowchart TB
 
     RS --> PG
     RS -->|publishes new incidents| RD
-    LA --> PG
+    LA -->|rate-limit counters| RD
     HD -->|LLM call, or local regex fallback| HD
 
     RD -->|xreadgroup| WORKER
@@ -101,7 +99,9 @@ flowchart TB
     style RD fill:#fee2e2,stroke:#dc2626
 ```
 
-Despite its name, `api-gateway` only handles accounts and login today. The browser calls each service directly, and each one checks the JWT itself wherever a login is required. Routes and the heatmap are public; incident reports, the legal assistant and harassment detection need a login.
+Despite its name, `api-gateway` only handles accounts and login today. The browser calls each service directly, and each one checks the JWT itself wherever a login is required. Routes and the heatmap are public; incident reports and the legal assistant need a login.
+
+`harassment-detection` is still in progress: it runs on its own, but the app has no page for it yet.
 
 **The loop that makes this "live":** someone reports an incident → it lands in a Redis stream → a background worker recomputes risk scores nearby → the new scores are pushed back out over `/ws/heatmap` → every user's map updates without a refresh, and the *next* route request already reflects the new danger zone.
 
@@ -261,7 +261,7 @@ SafeSaathi/
     │   └── data/                # surat_drive.graphml (city road network)
     ├── reporting-service/       # Incident reports, PII redaction, voting, outbox, PDF export
     ├── legal-ai-service/        # Hybrid-retrieval legal chatbot
-    └── harassment-detection/    # Text classifier for harassment/toxicity
+    └── harassment-detection/    # Text classifier for harassment (in progress)
 ```
 
 ---
