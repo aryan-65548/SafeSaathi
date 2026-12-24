@@ -1,319 +1,167 @@
 "use client";
 import React, { useState } from "react";
-import { useAuth } from "@/app/context/AuthContext";
 import Link from "next/link";
-import { Shield, Eye, EyeOff, Lock, Mail, AlertCircle, Loader, X } from "lucide-react";
+import { useAuth } from "@/app/context/AuthContext";
+import AuthLayout from "@/components/AuthLayout";
+import PasswordField from "@/components/PasswordField";
 
 const GATEWAY_API = process.env.NEXT_PUBLIC_GATEWAY_API || "http://localhost:8002";
 
+async function post(path: string, body: object, fallback: string) {
+  const res = await fetch(`${GATEWAY_API}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const problem = await res.json().catch(() => null);
+    throw new Error(typeof problem?.detail === "string" ? problem.detail : fallback);
+  }
+}
+
 export default function LoginPage() {
   const { login } = useAuth();
-  
-  // Normal Login State
+  const [step, setStep] = useState<"login" | "request-code" | "enter-code">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  // Forgot Password Modal State
-  const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false);
-  const [resetStep, setResetStep] = useState(1); // 1 = Request OTP, 2 = Submit Reset
-  const [resetEmail, setResetEmail] = useState("");
-  const [otpCode, setOtpCode] = useState("");
+  const [code, setCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [resetMessage, setResetMessage] = useState("");
-  const [resetError, setResetError] = useState("");
-  const [resetLoading, setResetLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const goTo = (next: typeof step, message = "") => {
+    setStep(next);
     setError("");
-    setLoading(true);
+    setNotice(message);
+  };
 
+  const submit = (action: () => Promise<void>) => async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
     try {
-      await login(email, password);
-    } catch (err: any) {
-      setError(err.message || "Something went wrong. Please check your credentials.");
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const handleRequestOtp = async () => {
-    if (!resetEmail.trim() || resetLoading) return;
-    setResetLoading(true);
-    setResetError("");
-    setResetMessage("");
-    try {
-      const res = await fetch(`${GATEWAY_API}/auth/forgot-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: resetEmail.trim() })
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || "Failed to send reset code.");
-      }
-      setResetStep(2);
-      setResetMessage("If this email is registered, we have sent it a verification code.");
-    } catch (err: any) {
-      setResetError(err.message || "Error requesting OTP");
-    } finally {
-      setResetLoading(false);
-    }
+  const requestCode = async () => {
+    await post("/auth/forgot-password", { email: email.trim() }, "We couldn't send the code. Check the email address.");
+    goTo("enter-code", `If ${email.trim()} has an account, we've emailed it a 6-digit code.`);
   };
 
-  const handleResetPassword = async () => {
-    if (!otpCode.trim() || !newPassword.trim() || resetLoading) return;
-    setResetLoading(true);
-    setResetError("");
-    setResetMessage("");
-    try {
-      const res = await fetch(`${GATEWAY_API}/auth/reset-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: resetEmail.trim(),
-          otp: otpCode.trim(),
-          new_password: newPassword
-        })
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || "Failed to reset password.");
-      }
-      setResetMessage("Password reset successfully! You can now close this modal and sign in.");
-      // Auto-fill login field
-      setEmail(resetEmail);
-      setPassword("");
-    } catch (err: any) {
-      setResetError(err.message || "Error resetting password");
-    } finally {
-      setResetLoading(false);
-    }
+  const resetPassword = async () => {
+    await post(
+      "/auth/reset-password",
+      { email: email.trim(), otp: code.trim(), new_password: newPassword },
+      "We couldn't change your password. Please try again."
+    );
+    setPassword("");
+    setCode("");
+    setNewPassword("");
+    goTo("login", "Your password is changed. Log in with the new one.");
   };
 
-  return (
-    <div className="relative min-h-screen flex items-center justify-center bg-[#070a13] overflow-hidden font-sans">
-      {/* Decorative Glows */}
-      <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] rounded-full bg-blue-500/10 blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] rounded-full bg-indigo-500/10 blur-[120px] pointer-events-none" />
+  const messages = (
+    <div aria-live="polite">
+      {error && <p className="notice mb-6 border-ink font-medium">{error}</p>}
+      {notice && <p className="notice mb-6 border-safe">{notice}</p>}
+    </div>
+  );
 
-      <div className="w-full max-w-md p-8 bg-slate-900/40 backdrop-blur-xl rounded-2xl border border-slate-800 shadow-2xl relative z-10 transition-all duration-300 hover:border-slate-700/80">
-        
-        {/* App Title */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center p-3 rounded-full bg-blue-500/10 border border-blue-500/20 mb-3 text-blue-400 animate-pulse">
-            <Shield className="w-8 h-8" />
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-blue-400 to-indigo-400 bg-clip-text text-transparent">
-            SafeSaathi
-          </h1>
-          <p className="text-sm text-slate-400 mt-2">
-            Surat's Risk-Aware Personal Safety Portal
-          </p>
-        </div>
+  const emailField = (
+    <div>
+      <label htmlFor="email" className="label">Email</label>
+      <input
+        id="email"
+        type="email"
+        required
+        autoComplete="email"
+        className="field"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+    </div>
+  );
 
-        {/* Error Notification */}
-        {error && (
-          <div className="mb-5 p-3 rounded-lg bg-red-500/10 border border-red-500/20 flex items-start gap-2.5 text-red-400 text-sm">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Email input */}
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-400 tracking-wide uppercase">Email Address</label>
-            <div className="relative">
-              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-              <input
-                type="email"
-                required
-                className="w-full pl-11 pr-4 py-3 bg-slate-950/60 border border-slate-800 rounded-xl text-white text-sm outline-none placeholder-slate-600 transition-all focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/10"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setResetEmail(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Password input */}
-          <div className="space-y-1">
-            <div className="flex justify-between items-center">
-              <label className="text-xs font-semibold text-slate-400 tracking-wide uppercase">Password</label>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetEmail(email);
-                  setIsForgotPasswordOpen(true);
-                }}
-                className="text-xs text-blue-400 hover:text-blue-300 font-semibold transition-colors"
-              >
-                Forgot Password?
-              </button>
-            </div>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" />
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                className="w-full pl-11 pr-11 py-3 bg-slate-950/60 border border-slate-800 rounded-xl text-white text-sm outline-none placeholder-slate-600 transition-all focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/10"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 transition-colors"
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Submit Button */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:from-blue-800 disabled:to-indigo-800 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-xl transition-all duration-200 transform hover:scale-[1.01] active:scale-[0.99] shadow-lg shadow-blue-500/15 flex items-center justify-center gap-2"
-          >
-            {loading ? (
-              <>
-                <Loader className="w-4 h-4 animate-spin" />
-                <span>Signing in...</span>
-              </>
-            ) : (
-              <span>Sign In</span>
-            )}
+  if (step === "request-code") {
+    return (
+      <AuthLayout title="Reset your password">
+        {messages}
+        <form key={step} onSubmit={submit(requestCode)} className="space-y-5">
+          {emailField}
+          <button type="submit" disabled={busy} className="btn btn-primary w-full">
+            {busy ? "Sending…" : "Email me a code"}
           </button>
         </form>
+        <p className="mt-6"><button className="link" onClick={() => goTo("login")}>Back to log in</button></p>
+      </AuthLayout>
+    );
+  }
 
-        {/* Route to Signup */}
-        <div className="mt-8 text-center text-sm text-slate-500">
-          New to SafeSaathi?{" "}
-          <Link href="/signup" className="text-blue-400 hover:text-blue-300 font-semibold transition-colors">
-            Create an account
-          </Link>
-        </div>
-      </div>
-
-      {/* Forgot Password Modal */}
-      {isForgotPasswordOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-205">
-          <div className="w-full max-w-md p-6 bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl relative space-y-5">
-            <button
-              onClick={() => {
-                setIsForgotPasswordOpen(false);
-                setResetStep(1);
-                setResetMessage("");
-                setResetError("");
-              }}
-              className="absolute top-4 right-4 text-slate-500 hover:text-white transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div>
-              <h2 className="text-lg font-black text-white">Reset Password</h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Recover your access using an OTP verification sent to your Gmail.
-              </p>
-            </div>
-
-            {resetMessage && (
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold rounded-xl">
-                {resetMessage}
-              </div>
-            )}
-
-            {resetError && (
-              <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-semibold rounded-xl">
-                {resetError}
-              </div>
-            )}
-
-            {resetStep === 1 ? (
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase tracking-wider">Email address</label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                    <input
-                      type="email"
-                      placeholder="you@gmail.com"
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950/60 border border-slate-800 focus:border-blue-500/80 rounded-xl text-xs text-white outline-none"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleRequestOtp}
-                  disabled={resetLoading || !resetEmail}
-                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-950 disabled:text-slate-650 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2"
-                >
-                  {resetLoading ? <Loader className="w-4 h-4 animate-spin" /> : null}
-                  <span>Send Verification Code</span>
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase tracking-wider">Verification OTP (6-digits)</label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    placeholder="Enter 6-digit OTP"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-950/60 border border-slate-800 focus:border-blue-500/80 rounded-xl text-xs text-white outline-none text-center font-mono tracking-widest text-lg"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-bold text-slate-450 uppercase tracking-wider">New Password</label>
-                  <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                    <input
-                      type="password"
-                      placeholder="Enter new password (min 8 chars)"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950/60 border border-slate-800 focus:border-blue-500/80 rounded-xl text-xs text-white outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setResetStep(1)}
-                    className="flex-1 py-2.5 bg-slate-950 hover:bg-slate-850 border border-slate-800 text-xs font-bold rounded-xl text-slate-350"
-                  >
-                    Back
-                  </button>
-                  <button
-                    onClick={handleResetPassword}
-                    disabled={resetLoading || !otpCode || newPassword.length < 8}
-                    className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-950 disabled:text-slate-650 text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2"
-                  >
-                    {resetLoading ? <Loader className="w-4 h-4 animate-spin" /> : null}
-                    <span>Reset Password</span>
-                  </button>
-                </div>
-              </div>
-            )}
+  if (step === "enter-code") {
+    return (
+      <AuthLayout title="Choose a new password">
+        {messages}
+        <form key={step} onSubmit={submit(resetPassword)} className="space-y-5">
+          <div>
+            <label htmlFor="code" className="label">6-digit code</label>
+            <input
+              id="code"
+              required
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              title="The 6 digits from the email"
+              className="field max-w-36 tracking-widest"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
           </div>
-        </div>
-      )}
-    </div>
+          <PasswordField
+            id="new-password"
+            label="New password"
+            hint="At least 8 characters"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={setNewPassword}
+          />
+          <button type="submit" disabled={busy || newPassword.length < 8} className="btn btn-primary w-full">
+            {busy ? "Saving…" : "Change password"}
+          </button>
+        </form>
+        <p className="mt-6">
+          <button className="link" onClick={() => goTo("request-code")}>Send another code</button>
+        </p>
+      </AuthLayout>
+    );
+  }
+
+  return (
+    <AuthLayout title="Log in">
+      {messages}
+      <form key={step} onSubmit={submit(() => login(email, password))} className="space-y-5">
+        {emailField}
+        <PasswordField
+          id="password"
+          label="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+        />
+        <button type="submit" disabled={busy} className="btn btn-primary w-full">
+          {busy ? "Logging in…" : "Log in"}
+        </button>
+      </form>
+      <p className="mt-6"><button className="link" onClick={() => goTo("request-code")}>Forgot your password?</button></p>
+      <p className="mt-3">New here? <Link href="/signup" className="link">Create an account</Link></p>
+    </AuthLayout>
   );
 }

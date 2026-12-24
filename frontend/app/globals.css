@@ -1,5 +1,72 @@
 @import "tailwindcss";
 
+/*
+ * Colours. Marigold is the brand, ink does the work (text and buttons), and
+ * red means emergency, so nothing else may use it.
+ */
+@theme {
+  --font-sans: var(--font-hind), system-ui, sans-serif;
+
+  --color-marigold: #ffc629;
+  --color-ink: #1d1b16;
+  --color-muted: #5f5c54;
+  --color-line: #d3d1cb;
+  --color-field: #8a877f;
+  --color-surface: #f4f4f2;
+  --color-sos: #c5121f;
+  --color-safe: #1b7a47;
+  --color-caution: #a85b00;
+}
+
+@layer base {
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-5 py-2 text-base font-semibold;
+  }
+  .btn:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+  .btn-primary {
+    @apply bg-ink text-white;
+  }
+  .btn-primary:hover:not(:disabled) {
+    @apply bg-black;
+  }
+  .btn-plain {
+    @apply border border-field bg-white text-ink;
+  }
+  .btn-plain:hover:not(:disabled) {
+    @apply bg-surface;
+  }
+  .link {
+    @apply font-semibold text-ink underline decoration-marigold decoration-2 underline-offset-4;
+  }
+  .link:hover {
+    @apply decoration-ink;
+  }
+  .label {
+    @apply mb-1.5 block text-base font-semibold;
+  }
+  /* 16px text stops iPhones zooming in when a field is tapped */
+  .field {
+    @apply block min-h-11 w-full rounded-md border border-field bg-white px-3 py-2 text-base text-ink placeholder:text-muted;
+  }
+  .notice {
+    @apply border-l-4 bg-surface px-4 py-3 text-base;
+  }
+}
+
 .google-dark-tiles img {
   filter: invert(90%) hue-rotate(185deg) brightness(85%) contrast(110%) !important;
 }
