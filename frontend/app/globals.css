@@ -70,3 +70,11 @@
 .google-dark-tiles img {
   filter: invert(90%) hue-rotate(185deg) brightness(85%) contrast(110%) !important;
 }
+
+.quiet-tiles img {
+  filter: grayscale(1) brightness(1.06) contrast(0.85);
+}
+
+.leaflet-container {
+  font: inherit;
+}

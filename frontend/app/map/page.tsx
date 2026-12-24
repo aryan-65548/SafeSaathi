@@ -1,27 +1,23 @@
 "use client";
-import React, { useEffect } from "react";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/app/context/AuthContext";
-import { useRouter } from "next/navigation";
-import MapWrapper from "@/components/MapWrapper";
-import { Loader } from "lucide-react";
+import SiteHeader from "@/components/SiteHeader";
+
+// Leaflet needs a browser, so the map can't be rendered on the server
+const SafeMap = dynamic(() => import("@/components/SafeMap"), {
+  ssr: false,
+  loading: () => <p className="p-8 text-muted">Loading the map…</p>
+});
 
 export default function MapPage() {
-  const { user, loading } = useAuth();
-  const router = useRouter();
+  const { user, loading } = useAuth(); // which also sends visitors to the login page
 
-  useEffect(() => {
-    if (!loading && !user) {
-      router.push("/login");
-    }
-  }, [user, loading, router]);
+  if (loading || !user) return <p className="p-8 text-muted">Loading…</p>;
 
-  if (loading || !user) {
-    return (
-      <div className="min-h-screen bg-[#070a13] flex items-center justify-center">
-        <Loader className="w-8 h-8 text-blue-500 animate-spin" />
-      </div>
-    );
-  }
-
-  return <MapWrapper />;
+  return (
+    <div className="flex min-h-full flex-col lg:h-full">
+      <SiteHeader />
+      <SafeMap />
+    </div>
+  );
 }

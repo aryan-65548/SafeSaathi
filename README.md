@@ -232,7 +232,7 @@ One of the 12 was fixed after this test exposed a parsing bug. It is a small set
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16, React 19, Tailwind CSS, Leaflet / react-leaflet, `leaflet.heat` |
+| Frontend | Next.js 16, React 19, Tailwind CSS, Leaflet / react-leaflet, H3 risk map |
 | Backend services | FastAPI (Python), SQLAlchemy, Alembic migrations |
 | Routing / graph | SciPy sparse-graph Dijkstra, `osmnx`, real OSM graph (`surat_drive.graphml`) |
 | Spatial indexing | Uber H3 hexagonal grid (resolutions 7 & 8) |
