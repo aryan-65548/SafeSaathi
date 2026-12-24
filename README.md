@@ -14,6 +14,8 @@ Risk-aware routing · Incident reporting · Legal aid chatbot · Live safety hea
 
 </div>
 
+![The map page comparing three routes through Surat: the safest has less risk but is longer than the shortest](docs/screenshots/map.webp)
+
 ---
 
 ## What is this?
@@ -34,13 +36,29 @@ It's a safety-first platform built around **independent services**, each doing o
 
 | Feature | What it actually does |
 |---|---|
-| **Risk-aware routing** | Returns up to 3 routes — *Fastest*, *Balanced*, *Safest* — from a live risk-scored road graph, and only shows the ones that genuinely differ |
+| **Risk-aware routing** | Returns up to 3 routes — *Shortest*, *In between*, *Safest* — from a live risk-scored road graph, and only shows the ones that genuinely differ |
 | **Incident reporting** | Citizens report what happened, where and when. Phone numbers, emails, plates and common name/address phrases are redacted, and others only see a rough place and hour. One vote per person |
 | **Trust scoring** | One person can't fake a danger zone: reports count more when independent people confirm them, and less when they are repeated, disputed or from brand-new accounts |
 | **Legal aid assistant** | Finds the Indian laws that fit a situation, explains them in plain words and shows the exact wording. Urgent messages get helpline numbers first |
 | **Live risk heatmap** | City-wide danger zones scored on an H3 hexagon grid, pushed to the frontend in real time over WebSockets |
 | **SOS** | One tap to call 112 or open a WhatsApp message to your guardian with your location. It doesn't contact anyone automatically |
 | **Auth** | JWT auth with rotating refresh tokens, password reset by emailed OTP, account lockout, and rate limiting on auth endpoints |
+
+---
+
+## Screenshots
+
+| Dashboard | Legal help |
+|---|---|
+| ![Dashboard with a route planner, emergency contact and latest reports](docs/screenshots/dashboard.webp) | ![A question about stalking, answered with the laws that may apply](docs/screenshots/legal.webp) |
+
+<p align="center">
+  <img src="docs/screenshots/map-phone.webp" width="300" alt="Route comparison on a phone">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/sos-phone.webp" width="300" alt="SOS screen on a phone, with Call 112 first">
+</p>
+
+Every person, report and incident shown is made up.
 
 ---
 
