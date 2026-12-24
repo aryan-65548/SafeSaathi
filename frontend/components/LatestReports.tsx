@@ -2,16 +2,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/app/context/AuthContext";
-import { categoryName, incidentTime } from "@/lib/format";
-
-const REPORTING_API = process.env.NEXT_PUBLIC_REPORTING_API || "http://localhost:8003";
-
-interface Report {
-  id: number;
-  category: string;
-  redacted_text: string;
-  occurred_at: string;
-}
+import { categoryName, incidentTime, readableText } from "@/lib/format";
+import { REPORTING_API, type Report } from "@/lib/reports";
 
 export default function LatestReports() {
   const { apiFetch } = useAuth();
@@ -44,7 +36,7 @@ export default function LatestReports() {
                 <p className="font-semibold">{categoryName(report.category)}</p>
                 <p className="text-muted">{incidentTime(report.occurred_at)}</p>
               </div>
-              <p className="mt-1 line-clamp-2 min-w-0 break-words sm:mt-0">{report.redacted_text}</p>
+              <p className="mt-1 line-clamp-2 min-w-0 break-words sm:mt-0">{readableText(report.redacted_text)}</p>
             </li>
           ))}
         </ul>

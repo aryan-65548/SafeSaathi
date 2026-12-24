@@ -1,53 +1,42 @@
 "use client";
 import { useEffect } from "react";
-import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
-import L from "leaflet";
+import { MapContainer, Marker, TileLayer, useMap, useMapEvents, ZoomControl } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import { PLACE_ICON, SURAT_CENTER, TILES } from "@/lib/map";
+import type { Location } from "@/lib/sos";
 
-const SURAT_CENTER: [number, number] = [21.1702, 72.8311];
-
-function MapClickHandler({ onLocationSelect }: { onLocationSelect: (lat: number, lon: number) => void }) {
-  useMapEvents({
-    click(e) {
-      onLocationSelect(e.latlng.lat, e.latlng.lng);
-    },
-  });
+function PickOnClick({ onPick }: { onPick: (location: Location) => void }) {
+  useMapEvents({ click: ({ latlng }) => onPick({ lat: latlng.lat, lon: latlng.wrap().lng }) });
   return null;
 }
 
-export default function ReportMap({
-  selectedLocation,
-  onLocationSelect
-}: {
-  selectedLocation: { lat: number; lon: number } | null;
-  onLocationSelect: (lat: number, lon: number) => void;
-}) {
-  const markerIcon = L.divIcon({
-    className: "",
-    html: `<div style="background:#ef4444;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 0 12px rgba(239,68,68,0.7)"></div>`
-  });
+/** Brings the chosen place into view if it was picked without the map. */
+function KeepInView({ place }: { place: Location | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (place && !map.getBounds().contains([place.lat, place.lon])) map.setView([place.lat, place.lon], 15);
+  }, [map, place]);
+  return null;
+}
 
+interface Props {
+  selected: Location | null;
+  onPick: (location: Location) => void;
+}
+
+export default function ReportMap({ selected, onPick }: Props) {
   return (
-    <div className="w-full h-[220px] rounded-xl overflow-hidden border border-slate-800/80 relative bg-slate-950">
-      <MapContainer
-        center={selectedLocation ? [selectedLocation.lat, selectedLocation.lon] : SURAT_CENTER}
-        zoom={12}
-        className="w-full h-full"
-        zoomControl={false}
-      >
-        <TileLayer
-          className="google-dark-tiles"
-          url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
-          attribution='&copy; Google Maps'
-        />
-        <MapClickHandler onLocationSelect={onLocationSelect} />
-        {selectedLocation && (
-          <Marker position={[selectedLocation.lat, selectedLocation.lon]} icon={markerIcon} />
-        )}
-      </MapContainer>
-      <div className="absolute bottom-2 right-2 bg-slate-900/90 backdrop-blur-md px-2 py-1 rounded text-[9px] font-bold text-slate-400 border border-slate-800 pointer-events-none z-[1000]">
-        Click map to select coordinates
-      </div>
-    </div>
+    <MapContainer
+      center={SURAT_CENTER}
+      zoom={12}
+      zoomControl={false}
+      className="isolate h-72 w-full rounded-md border border-field"
+    >
+      <TileLayer {...TILES} />
+      <ZoomControl position="topright" />
+      <PickOnClick onPick={onPick} />
+      <KeepInView place={selected} />
+      {selected && <Marker position={[selected.lat, selected.lon]} icon={PLACE_ICON} title="Where it happened" />}
+    </MapContainer>
   );
 }
