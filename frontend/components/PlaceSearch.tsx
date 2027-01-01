@@ -96,7 +96,7 @@ export default function PlaceSearch({ id, label, onSelect }: Props) {
         role="listbox"
         aria-label={label}
         hidden={!showing}
-        className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-md border border-field bg-white"
+        className="absolute inset-x-0 top-full z-20 floating mt-1.5 max-h-64 overflow-y-auto p-1"
       >
         {results.map((place, i) => (
           <li
@@ -104,7 +104,7 @@ export default function PlaceSearch({ id, label, onSelect }: Props) {
             id={`${id}-${i}`}
             role="option"
             aria-selected={i === active}
-            className={`cursor-pointer px-3 py-2.5 ${i === active ? "bg-marigold" : "hover:bg-surface"}`}
+            className={`cursor-pointer rounded-lg px-3 py-2.5 ${i === active ? "bg-mint" : "hover:bg-surface"}`}
             onMouseDown={(e) => e.preventDefault()} // keeps the field focused until the click
             onClick={() => choose(place)}
           >

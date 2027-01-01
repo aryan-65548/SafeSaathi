@@ -1,11 +1,16 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { MapContainer, Marker, Pane, Polygon, Polyline, Popup, TileLayer, useMap, ZoomControl } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
 import { useAuth } from "@/app/context/AuthContext";
+import { TripPanel, TurnCard } from "@/components/Navigation";
 import PlaceSearch from "@/components/PlaceSearch";
-import RouteResults from "@/components/RouteResults";
-import { END_ICON, PLACE_ICON, START_ICON, SURAT_CENTER, TILES } from "@/lib/map";
+import RiskKey from "@/components/RiskKey";
+import RouteMap, { type Camera } from "@/components/RouteMap";
+import RoutePreview, { type Preview } from "@/components/RoutePreview";
+import RouteResults, { routeName } from "@/components/RouteResults";
+import { refusalReason } from "@/lib/errors";
+import { distance } from "@/lib/format";
+import { locate, LOCATION_PROBLEMS } from "@/lib/location";
+import { useNavigation, useScreenAwake } from "@/lib/navigation";
 import { currentTimeOfDay, ROUTING_API, useRiskCells, type Place, type Route, type TimeOfDay } from "@/lib/routing";
 
 const TIMES: { value: TimeOfDay; name: string; hours: string }[] = [
@@ -14,23 +19,17 @@ const TIMES: { value: TimeOfDay; name: string; hours: string }[] = [
   { value: "night", name: "Night", hours: "10 pm to 6 am" }
 ];
 
-// Highest first. The limits match the risk labels in the routing engine.
-const RISK_LEVELS = [
-  { above: 0.7, name: "High", color: "#8f3d00" },
-  { above: 0.4, name: "Medium", color: "#f08c00" },
-  { above: 0.15, name: "Low", color: "#ffd75e" }
+/** Where a route starts: the device's position, or a place found by searching. */
+type Origin = "me" | "search";
+
+const ORIGINS: { value: Origin; name: string }[] = [
+  { value: "me", name: "My location" },
+  { value: "search", name: "Search" }
 ];
 
-/** Moves the map to fit these points whenever they change. */
-function ShowOnMap({ points }: { points: [number, number][] }) {
-  const map = useMap();
-  useEffect(() => {
-    if (points.length === 0) return;
-    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    map.fitBounds(points, { padding: [50, 50], maxZoom: 15, animate });
-  }, [map, points]);
-  return null;
-}
+const ROUGH_M = 150; // a position less accurate than this could be a few streets away
+
+const BUSY = { location: "Finding your location…", routes: "Finding routes…" };
 
 /** The place in a "see on the map" link from the reports page: /map?lat=..&lon=.. */
 function placeFromLink(): [number, number] | null {
@@ -40,40 +39,101 @@ function placeFromLink(): [number, number] | null {
   return Number.isFinite(lat) && Number.isFinite(lon) ? [lat, lon] : null;
 }
 
-export default function SafeMap() {
+interface Props {
+  /** Following a route, instead of choosing one. */
+  navigating: boolean;
+  onNavigate: (navigating: boolean) => void;
+}
+
+export default function SafeMap({ navigating, onNavigate }: Props) {
   const { apiFetch } = useAuth();
   const [linkedPlace] = useState(placeFromLink);
   const [view, setView] = useState<[number, number][]>(linkedPlace ? [linkedPlace] : []);
   const [time, setTime] = useState(currentTimeOfDay);
+  const [origin, setOrigin] = useState<Origin>("me");
   const [start, setStart] = useState<Place | null>(null);
   const [end, setEnd] = useState<Place | null>(null);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [selectedLabel, setSelectedLabel] = useState<Route["label"]>("safest");
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<keyof typeof BUSY | null>(null);
+  const [movedMap, setMovedMap] = useState(false); // during a trip, so it stops following
   const latest = useRef(0); // ignores answers to earlier requests
   const mapArea = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const { cells, failed } = useRiskCells(time);
 
   // The safest route when there is one, otherwise the only one
   const selected = routes.find((route) => route.label === selectedLabel) ?? routes[0];
+
+  const live = useNavigation(navigating && selected ? selected : null);
+  useScreenAwake(navigating);
+  // The step on screen during a trip: one the person chose, or the next one
+  const tripStep = preview?.index ?? live.progress?.step_index ?? 0;
+  // Without a position the map shows that step, instead of following the person
+  let step = preview ? selected?.steps[preview.index] : undefined;
+  if (navigating && !live.fix) step = selected?.steps[tripStep];
+  let camera: Camera = "overview";
+  if (navigating) camera = movedMap ? "free" : "follow";
 
   // On phones the map and routes are below the form
   useEffect(() => {
     if (routes.length > 0) mapArea.current?.scrollIntoView({ block: "start" });
   }, [routes]);
 
+  const selectRoute = (label: Route["label"]) => {
+    setSelectedLabel(label);
+    setPreview(null);
+  };
+
+  const showStep = (index: number) => {
+    setPreview({ index, playing: false });
+    mapArea.current?.scrollIntoView({ block: "nearest" }); // on phones the directions are below the map
+  };
+
   const clearRoutes = () => {
     latest.current++;
     setRoutes([]);
+    setPreview(null);
     setMessage("");
-    setBusy(false);
+    setBusy(null);
   };
 
-  const findRoutes = async (from: Place, to: Place, when: TimeOfDay) => {
+  const chooseOrigin = (next: Origin) => {
+    clearRoutes();
+    setOrigin(next);
+    setStart(null);
+  };
+
+  const plan = async (when: TimeOfDay, startFrom: Origin) => {
     clearRoutes();
     const request = latest.current;
-    setBusy(true);
+    let from = start;
+    if (!end || (startFrom === "search" && !from)) {
+      setMessage(`Choose ${end ? "where you start" : "where you're going"} from the search results.`);
+      return;
+    }
+
+    let note = "";
+    if (startFrom === "me") {
+      setBusy("location");
+      const fix = await locate();
+      if (request !== latest.current) return;
+      if (typeof fix === "string") {
+        setBusy(null);
+        chooseOrigin("search");
+        setMessage(`${LOCATION_PROBLEMS[fix]} Search for where you start instead.`);
+        return;
+      }
+      from = { name: "My location", lat: fix.lat, lon: fix.lon };
+      setStart(from);
+      if (fix.accuracy > ROUGH_M) {
+        note = `Your location is only accurate to about ${distance(fix.accuracy)}. If the start looks wrong, search for it instead.`;
+      }
+    }
+
+    setBusy("routes");
     let found: Route[] = [];
     let problem = "";
     try {
@@ -81,22 +141,23 @@ export default function SafeMap() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          origin_lat: from.lat,
-          origin_lon: from.lon,
-          dest_lat: to.lat,
-          dest_lon: to.lon,
+          origin_lat: from!.lat,
+          origin_lon: from!.lon,
+          dest_lat: end.lat,
+          dest_lon: end.lon,
           time_bucket: when
         })
       });
       if (res.ok) found = (await res.json()).variants;
       else if (res.status === 404) problem = "There's no road route between these places.";
+      else if (res.status === 422) problem = await refusalReason(res, "We can't plan a route between these places.");
       else problem = "We couldn't work out a route. Please try again.";
     } catch {
       problem = "We couldn't reach the server. Check your connection and try again.";
     }
     if (request !== latest.current) return;
-    setBusy(false);
-    setMessage(problem);
+    setBusy(null);
+    setMessage(problem || note);
     setRoutes(found);
     setSelectedLabel("safest");
     if (found.length > 0) setView(found.flatMap((route) => route.path));
@@ -104,14 +165,13 @@ export default function SafeMap() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (start && end) findRoutes(start, end, time);
-    else setMessage(`Choose ${start ? "where you're going" : "where you start"} from the search results.`);
+    plan(time, origin);
   };
 
   const handleTime = (next: TimeOfDay) => {
     setTime(next);
     // Risk changes with the time of day, so routes on screen would be out of date
-    if (start && end && (busy || routes.length > 0)) findRoutes(start, end, next);
+    if (busy || routes.length > 0) plan(next, origin);
   };
 
   const handlePlace = (place: Place | null) => {
@@ -119,23 +179,69 @@ export default function SafeMap() {
     if (place) setView([[place.lat, place.lon]]);
   };
 
+  const startTrip = () => {
+    setPreview(null);
+    setMovedMap(false);
+    onNavigate(true);
+  };
+
+  // Also moves the focus, as the button that was pressed is gone
+  const endTrip = (keepRoutes: boolean) => {
+    onNavigate(false);
+    if (keepRoutes) setPreview(null);
+    else clearRoutes();
+    requestAnimationFrame(() => {
+      const target = keepRoutes ? mapArea.current : heading.current;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start" });
+    });
+  };
+
+  const replan = () => {
+    endTrip(false);
+    setOrigin("me");
+    plan(time, "me");
+  };
+
   return (
     // On phones: the form, the map, then the routes. On wide screens the map is beside both.
-    <main className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row">
-      <div className="contents lg:block lg:w-96 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-line lg:p-6">
-        <div className="p-5 lg:p-0">
-          <h1 className="text-3xl font-bold leading-tight">Plan a safer route</h1>
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <PlaceSearch id="from" label="From" onSelect={(place) => { setStart(place); handlePlace(place); }} />
+    // During a trip: only the map, with the trip below or beside it.
+    <main id="main" className={`flex min-w-0 flex-col lg:min-h-0 lg:flex-1 lg:flex-row ${navigating ? "min-h-0 flex-1" : "max-md:pb-16"}`}>
+      <div className={navigating ? "hidden" : "contents bg-white lg:block lg:w-96 lg:shrink-0 lg:overflow-y-auto lg:p-6"}>
+        <div className="bg-white p-5 lg:p-0">
+          <h1 ref={heading} tabIndex={-1} className="title outline-none sm:text-3xl">Plan a safer route</h1>
+          <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+            <fieldset>
+              <legend className="label">From</legend>
+              <div className="choices">
+                {ORIGINS.map(({ value, name }) => (
+                  <label key={value}>
+                    <input
+                      type="radio"
+                      name="origin"
+                      value={value}
+                      checked={origin === value}
+                      onChange={() => chooseOrigin(value)}
+                      className="sr-only"
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+              {origin === "me" ? (
+                <p className="mt-2 text-sm text-muted">We only look up your location when you find routes or get started.</p>
+              ) : (
+                <div className="mt-3">
+                  <PlaceSearch id="from" label="Starting place" onSelect={(place) => { setStart(place); handlePlace(place); }} />
+                </div>
+              )}
+            </fieldset>
             <PlaceSearch id="to" label="To" onSelect={(place) => { setEnd(place); handlePlace(place); }} />
             <fieldset>
               <legend className="label">Time of travel</legend>
-              <div className="flex overflow-hidden rounded-md border border-field">
-                {TIMES.map(({ value, name }) => (
-                  <label
-                    key={value}
-                    className="flex min-h-11 flex-1 cursor-pointer items-center justify-center border-r border-field font-medium last:border-r-0 has-checked:bg-marigold has-checked:font-semibold has-focus-visible:outline-3 has-focus-visible:-outline-offset-3 has-focus-visible:outline-ink"
-                  >
+              <div className="choices flex-col">
+                {TIMES.map(({ value, name, hours }) => (
+                  <label key={value}>
                     <input
                       type="radio"
                       name="time"
@@ -144,88 +250,87 @@ export default function SafeMap() {
                       onChange={() => handleTime(value)}
                       className="sr-only"
                     />
-                    {name}
+                    <span className="mr-auto pl-2">{name}</span>
+                    <span className="pr-2 font-normal">{hours}</span>
                   </label>
                 ))}
               </div>
-              <p className="mt-1.5 text-muted">{TIMES.find(({ value }) => value === time)?.hours}</p>
             </fieldset>
-            <button type="submit" disabled={busy} className="btn btn-primary w-full">
-              {busy ? "Finding routes…" : "Find routes"}
+            <button type="submit" disabled={busy !== null} className="btn btn-primary w-full">
+              {busy ? BUSY[busy] : "Find routes"}
             </button>
           </form>
           <p aria-live="polite" className={message ? "notice mt-4 border-ink" : ""}>{message}</p>
         </div>
 
         {selected && (
-          <div className="order-last p-5 pb-28 lg:p-0 lg:pb-6 lg:pt-6">
-            <RouteResults routes={routes} selected={selected} onSelect={setSelectedLabel} />
+          <div className="order-last bg-white p-5 lg:p-0 lg:pb-6 lg:pt-6">
+            <RouteResults
+              routes={routes}
+              selected={selected}
+              step={preview?.index}
+              onSelect={selectRoute}
+              onSelectStep={showStep}
+              onStart={startTrip}
+            />
           </div>
         )}
       </div>
 
-      <div ref={mapArea} className="relative isolate h-[55dvh] shrink-0 lg:h-auto lg:flex-1">
-        <MapContainer center={SURAT_CENTER} zoom={13} className="h-full w-full" zoomControl={false}>
-          <TileLayer {...TILES} />
-          <ZoomControl position="topright" />
-          <ShowOnMap points={view} />
+      <div
+        ref={mapArea}
+        tabIndex={-1}
+        className={`relative isolate outline-none lg:h-auto lg:flex-1 ${navigating ? "min-h-0 flex-1" : "h-[55dvh] shrink-0"}`}
+      >
+        <RouteMap
+          cells={cells}
+          routes={routes}
+          selected={selected}
+          start={start}
+          end={end}
+          linkedPlace={linkedPlace}
+          camera={camera}
+          view={view}
+          step={step}
+          position={live.fix}
+          bearing={live.progress?.bearing}
+          onSelectRoute={selectRoute}
+          onSelectStep={showStep}
+          onTouch={() => {
+            setPreview((shown) => (shown?.playing ? { ...shown, playing: false } : shown));
+            setMovedMap(true);
+          }}
+        />
+        {selected && !navigating && <RoutePreview steps={selected.steps} preview={preview} onChange={setPreview} />}
+        {selected && navigating && (
+          <TurnCard steps={selected.steps} index={tripStep} live={live} browsing={preview !== null} onReplan={replan} />
+        )}
+        {navigating && live.fix && (movedMap || preview) && (
+          <button
+            onClick={() => { setPreview(null); setMovedMap(false); }}
+            className="btn btn-primary absolute bottom-16 left-3 shadow-float"
+          >
+            Back to my position
+          </button>
+        )}
 
-          {cells.map((cell) => {
-            const level = RISK_LEVELS.find(({ above }) => cell.risk > above);
-            return level && (
-              <Polygon
-                key={cell.id}
-                positions={cell.outline}
-                interactive={false}
-                pathOptions={{ stroke: false, fillColor: level.color, fillOpacity: 0.5 }}
-              />
-            );
-          })}
-
-          <Pane name="routes" style={{ zIndex: 450 }}>
-            {routes.filter((route) => route !== selected).map((route) => (
-              <Polyline
-                key={route.label}
-                positions={route.path}
-                pathOptions={{ color: "#5f5c54", weight: 5, dashArray: "2 9" }}
-                eventHandlers={{ click: () => setSelectedLabel(route.label) }}
-              />
-            ))}
-          </Pane>
-          {selected && (
-            <Pane name="selected-route" style={{ zIndex: 460 }}>
-              <Polyline key={`${selected.label}-edge`} positions={selected.path} interactive={false} pathOptions={{ color: "#fff", weight: 11 }} />
-              <Polyline key={selected.label} positions={selected.path} interactive={false} pathOptions={{ color: "#1d1b16", weight: 6 }} />
-            </Pane>
-          )}
-
-          {start && <Marker position={[start.lat, start.lon]} icon={START_ICON} title={start.name} />}
-          {end && <Marker position={[end.lat, end.lon]} icon={END_ICON} title={end.name} />}
-          {linkedPlace && (
-            <Marker position={linkedPlace} icon={PLACE_ICON} title="Reported incident">
-              <Popup>An incident was reported around here. The exact place is hidden.</Popup>
-            </Marker>
-          )}
-        </MapContainer>
-
-        <div className="absolute left-3 top-3 z-[1000] rounded-md border border-line bg-white px-3 py-2">
-          {failed ? (
-            <p>Risk areas can&apos;t be loaded right now.</p>
-          ) : (
-            <>
-              <p className="font-semibold">Reported risk</p>
-              <ul className="flex gap-4">
-                {[...RISK_LEVELS].reverse().map(({ name, color }) => (
-                  <li key={name} className="flex items-center gap-1.5">
-                    <span className="size-3.5" style={{ background: color }} />
-                    {name}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
+        {!navigating && <RiskKey failed={failed} />}
       </div>
+
+      {selected && end && navigating && (
+        <TripPanel
+          route={selected}
+          name={`${routeName(selected, routes)}${routes.length > 1 ? " route" : ""}`}
+          destination={end}
+          steps={selected.steps}
+          index={tripStep}
+          live={live}
+          browsing={preview !== null}
+          onShowStep={showStep}
+          onBackToRoutes={() => endTrip(true)}
+          onEnd={() => endTrip(false)}
+        />
+      )}
     </main>
   );
 }
