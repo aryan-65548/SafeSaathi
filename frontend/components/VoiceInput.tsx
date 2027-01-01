@@ -52,7 +52,7 @@ export default function VoiceInput({ onText }: { onText: (text: string) => void 
         type="button"
         aria-pressed={listening}
         onClick={listening ? () => recognition.current?.stop() : start}
-        className={`btn ${listening ? "bg-marigold text-ink" : "btn-plain"}`}
+        className={`btn ${listening ? "btn-mint" : "btn-plain"}`}
       >
         {listening ? "Listening. Tap to stop" : "Speak instead"}
       </button>

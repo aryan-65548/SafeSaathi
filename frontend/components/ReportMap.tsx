@@ -1,23 +1,8 @@
 "use client";
-import { useEffect } from "react";
-import { MapContainer, Marker, TileLayer, useMap, useMapEvents, ZoomControl } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
-import { PLACE_ICON, SURAT_CENTER, TILES } from "@/lib/map";
+import { useEffect, useRef } from "react";
+import { Marker } from "maplibre-gl";
+import { dot, useMap } from "@/lib/map";
 import type { Location } from "@/lib/sos";
-
-function PickOnClick({ onPick }: { onPick: (location: Location) => void }) {
-  useMapEvents({ click: ({ latlng }) => onPick({ lat: latlng.lat, lon: latlng.wrap().lng }) });
-  return null;
-}
-
-/** Brings the chosen place into view if it was picked without the map. */
-function KeepInView({ place }: { place: Location | null }) {
-  const map = useMap();
-  useEffect(() => {
-    if (place && !map.getBounds().contains([place.lat, place.lon])) map.setView([place.lat, place.lon], 15);
-  }, [map, place]);
-  return null;
-}
 
 interface Props {
   selected: Location | null;
@@ -25,18 +10,27 @@ interface Props {
 }
 
 export default function ReportMap({ selected, onPick }: Props) {
+  const { container, map, failed } = useMap(12);
+  const pick = useRef(onPick);
+  useEffect(() => { pick.current = onPick; });
+
+  useEffect(() => {
+    map?.on("click", ({ lngLat }) => pick.current({ lat: lngLat.lat, lon: lngLat.wrap().lng }));
+  }, [map]);
+
+  useEffect(() => {
+    if (!map || !selected) return;
+    const at: [number, number] = [selected.lon, selected.lat];
+    const marker = new Marker({ element: dot("#9be8c8", "Where it happened") }).setLngLat(at).addTo(map);
+    // It may have been picked without the map
+    if (!map.getBounds().contains(at)) map.flyTo({ center: at, zoom: 16 });
+    return () => { marker.remove(); };
+  }, [map, selected]);
+
   return (
-    <MapContainer
-      center={SURAT_CENTER}
-      zoom={12}
-      zoomControl={false}
-      className="isolate h-72 w-full rounded-md border border-field"
-    >
-      <TileLayer {...TILES} />
-      <ZoomControl position="topright" />
-      <PickOnClick onPick={onPick} />
-      <KeepInView place={selected} />
-      {selected && <Marker position={[selected.lat, selected.lon]} icon={PLACE_ICON} title="Where it happened" />}
-    </MapContainer>
+    <div className="relative isolate h-72 w-full overflow-hidden lg:h-auto lg:flex-1 rounded-xl bg-surface">
+      <div className="absolute inset-0"><div ref={container} className="h-full w-full" /></div>
+      {failed && <p className="absolute inset-0 bg-surface p-4">The map can&apos;t be loaded. You can still use your location below.</p>}
+    </div>
   );
 }

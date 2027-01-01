@@ -16,7 +16,7 @@ export default function PasswordField({ id, label, value, onChange, autoComplete
   return (
     <div>
       <label htmlFor={id} className="label">{label}</label>
-      {hint && <p id={`${id}-hint`} className="-mt-1 mb-1.5 text-base text-muted">{hint}</p>}
+      {hint && <p id={`${id}-hint`} className="hint">{hint}</p>}
       <div className="flex gap-2">
         <input
           id={id}
@@ -30,7 +30,7 @@ export default function PasswordField({ id, label, value, onChange, autoComplete
         />
         <button
           type="button"
-          className="btn btn-plain w-20 shrink-0 px-0"
+          className="btn btn-plain min-h-12 w-20 shrink-0 px-0"
           aria-label={visible ? "Hide password" : "Show password"}
           onClick={() => setVisible(!visible)}
         >

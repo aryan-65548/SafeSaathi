@@ -38,8 +38,8 @@ export default function EmergencyContact() {
 
   if (editing) {
     return (
-      <section>
-        <h2 className="text-2xl font-bold">Emergency contact</h2>
+      <section className="panel">
+        <h2 className="heading">Emergency contact</h2>
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
             <label htmlFor="contact-name" className="label">Name</label>
@@ -67,31 +67,38 @@ export default function EmergencyContact() {
   }
 
   return (
-    <section>
-      <h2 className="text-2xl font-bold">Emergency contact</h2>
+    <section className="panel">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 className="heading">Emergency contact</h2>
+        {saved && <button onClick={startEditing} className="link">Change contact</button>}
+      </div>
       {saved ? (
         <>
-          <p className="mt-3 text-lg font-semibold">{user.angel_name}</p>
-          <p className="text-muted">{user.angel_phone}</p>
+          <div className="mt-5 flex items-center gap-4">
+            <span aria-hidden className="avatar">{Array.from(user.angel_name!.trim())[0]?.toUpperCase()}</span>
+            <p className="min-w-0 break-words">
+              <span className="block text-lg font-semibold leading-snug">{user.angel_name}</span>
+              <span className="text-muted">{user.angel_phone}</span>
+            </p>
+          </div>
           <a
             href={whatsAppAlertLink(user.angel_phone!, location)}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn btn-primary mt-4 w-full"
+            className="btn btn-primary mt-5 min-h-13 w-full"
           >
-            Ask {user.angel_name} for help
+            Message {user.angel_name} on WhatsApp
           </a>
-          <p className="mt-2 text-muted">
+          <p className="mt-3 text-muted">
             {location
-              ? "Opens WhatsApp with a message and your location. You press send."
-              : "Opens WhatsApp with a message. Turn on location to include where you are."}
+              ? "The message is written for you and includes your location. You press send."
+              : "The message is written for you. You press send. Turn on location to include where you are."}
           </p>
-          <button onClick={startEditing} className="link mt-4">Change contact</button>
         </>
       ) : (
         <>
           <p className="mt-3">
-            Choose someone you trust. If you need help, you can send them your location in two taps.
+            Choose someone you trust. If you need help, you can message them where you are.
           </p>
           <button onClick={startEditing} className="btn btn-primary mt-4 w-full">Add a contact</button>
         </>

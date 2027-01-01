@@ -8,10 +8,10 @@ import { categoryName, readableText } from "@/lib/format";
 import { CATEGORIES, REPORTING_API } from "@/lib/reports";
 import { getCurrentLocation, type Location } from "@/lib/sos";
 
-// Leaflet needs a browser, so the map can't be rendered on the server
+// MapLibre needs a browser, so the map can't be rendered on the server
 const ReportMap = dynamic(() => import("@/components/ReportMap"), {
   ssr: false,
-  loading: () => <div className="h-72 rounded-md border border-field p-4 text-muted">Loading the map…</div>
+  loading: () => <div className="h-72 flex-1 rounded-xl bg-surface p-4 text-muted lg:h-auto">Loading the map…</div>
 });
 
 interface Submitted {
@@ -29,7 +29,7 @@ function Confirmation({ report, onAnother }: { report: Submitted; onAnother: () 
   }, []);
 
   return (
-    <div className="notice border-safe">
+    <div className="border-l-4 border-safe pl-5">
       <h2 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">Report sent</h2>
       <p className="mt-2">Thank you. It will be added to the risk map shortly.</p>
       <p className="mt-4 font-semibold">{categoryName(report.category)}</p>
@@ -109,73 +109,79 @@ export default function ReportForm({ onSent }: { onSent: () => void }) {
   if (sent) return <Confirmation report={sent} onAnother={() => setSent(null)} />;
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-6">
-      <div>
-        <label htmlFor="description" className="label">What happened?</label>
-        <p id="description-hint" className="-mt-1 mb-1.5 text-muted">
-          Please don&apos;t name anyone. Phone numbers, emails, number plates and most names and addresses are hidden.
-        </p>
-        <textarea
-          id="description"
-          aria-describedby="description-hint"
-          className="field h-36"
-          maxLength={5000}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <VoiceInput onText={(spoken) => setText((typed) => (typed.trim() ? `${typed.trimEnd()} ${spoken}` : spoken))} />
+    <form onSubmit={handleSubmit} noValidate>
+      {/* The words on the left and the place on the right, or one after the other on narrow screens */}
+      <div className="grid gap-x-10 gap-y-7 lg:grid-cols-2">
+        <div className="flex flex-col gap-7">
+          <div className="flex flex-1 flex-col">
+            <label htmlFor="description" className="label">What happened?</label>
+            <p id="description-hint" className="hint">
+              Please don&apos;t name anyone. Phone numbers, emails, number plates and most names and addresses are hidden.
+            </p>
+            <textarea
+              id="description"
+              aria-describedby="description-hint"
+              className="field min-h-36 flex-1"
+              maxLength={5000}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <VoiceInput onText={(spoken) => setText((typed) => (typed.trim() ? `${typed.trimEnd()} ${spoken}` : spoken))} />
+          </div>
+
+          <div>
+            <label htmlFor="category" className="label">Type of incident</label>
+            <select id="category" className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="">Work it out from my description</option>
+              {CATEGORIES.map((value) => <option key={value} value={value}>{categoryName(value)}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="occurred-at" className="label">When was it?</label>
+            <p id="occurred-at-hint" className="hint">Leave empty if it just happened.</p>
+            <input
+              id="occurred-at"
+              type="datetime-local"
+              aria-describedby="occurred-at-hint"
+              className="field"
+              value={occurredAt}
+              onChange={(e) => setOccurredAt(e.target.value)}
+            />
+          </div>
+        </div>
+
+          <fieldset className="flex min-w-0 flex-col">
+            <legend className="label">Where was it?</legend>
+            <p className="hint">Tap the map. Other people only see the rough area.</p>
+            <ReportMap selected={location} onPick={pickLocation} />
+            <button type="button" onClick={locateMe} disabled={locating} className="btn btn-plain mt-2 self-start">
+              {locating ? "Finding you…" : "Use my location"}
+            </button>
+            <p aria-live="polite" className="mt-1.5 text-muted">
+              {locationProblem || (location && "Place chosen. Tap somewhere else to change it.")}
+            </p>
+          </fieldset>
       </div>
 
-      <div>
-        <label htmlFor="category" className="label">Type of incident</label>
-        <select id="category" className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">Work it out from my description</option>
-          {CATEGORIES.map((value) => <option key={value} value={value}>{categoryName(value)}</option>)}
-        </select>
-      </div>
-
-      <div>
-        <label htmlFor="occurred-at" className="label">When was it?</label>
-        <p id="occurred-at-hint" className="-mt-1 mb-1.5 text-muted">Leave empty if it just happened.</p>
-        <input
-          id="occurred-at"
-          type="datetime-local"
-          aria-describedby="occurred-at-hint"
-          className="field"
-          value={occurredAt}
-          onChange={(e) => setOccurredAt(e.target.value)}
-        />
-      </div>
-
-      <fieldset>
-        <legend className="label">Where was it?</legend>
-        <p className="-mt-1 mb-1.5 text-muted">Tap the map. Other people only see the rough area.</p>
-        <ReportMap selected={location} onPick={pickLocation} />
-        <button type="button" onClick={locateMe} disabled={locating} className="btn btn-plain mt-2">
-          {locating ? "Finding you…" : "Use my location"}
+      {error && <p role="alert" className="notice mt-7 border-ink font-medium">{error}</p>}
+      <div className="mt-7 flex flex-col gap-5 border-t border-line pt-6 md:flex-row md:items-center md:justify-between">
+        <label className="flex cursor-pointer gap-3">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-6 shrink-0 accent-ink"
+            checked={anonymous}
+            onChange={(e) => setAnonymous(e.target.checked)}
+          />
+          <span>
+            <span className="block font-semibold">Send anonymously</span>
+            <span className="text-muted">Your account isn&apos;t saved with the report. Nobody sees your name either way.</span>
+          </span>
+        </label>
+        <button type="submit" disabled={busy} className="btn btn-primary min-h-13 shrink-0 text-lg md:w-60">
+          {busy ? "Sending…" : "Send report"}
         </button>
-        <p aria-live="polite" className="mt-1.5 text-muted">
-          {locationProblem || (location && "Place chosen. Tap somewhere else to change it.")}
-        </p>
-      </fieldset>
-
-      <label className="flex cursor-pointer gap-3">
-        <input
-          type="checkbox"
-          className="mt-0.5 size-6 shrink-0 accent-ink"
-          checked={anonymous}
-          onChange={(e) => setAnonymous(e.target.checked)}
-        />
-        <span>
-          <span className="block font-semibold">Send anonymously</span>
-          <span className="text-muted">Your account isn&apos;t saved with the report. Nobody sees your name either way.</span>
-        </span>
-      </label>
-
-      {error && <p role="alert" className="notice border-ink font-medium">{error}</p>}
-      <button type="submit" disabled={busy} className="btn btn-primary w-full">
-        {busy ? "Sending…" : "Send report"}
-      </button>
+      </div>
     </form>
   );
 }

@@ -3,12 +3,15 @@ import random
 import h3
 import networkx as nx
 import pytest
+from shapely.geometry import LineString
 
 from app.risk_lookup import RiskIndex
 from app.routing import (
     RISK_WEIGHTS,
     RouteSearch,
+    build_steps,
     choose_routes,
+    path_geometry,
     path_stats,
     safety_percent,
 )
@@ -177,3 +180,41 @@ def test_near_zero_cells_do_not_push_city_roads_to_maximum_risk():
 
     risk = G["A"]["B"][0]["risk_by_bucket"]["day"]
     assert risk == pytest.approx(5 / 19, abs=0.01)
+
+
+# From A: north to B, east to C, north to D
+GRID = {"A": (21.170, 72.830), "B": (21.171, 72.830), "C": (21.171, 72.831), "D": (21.172, 72.831)}
+
+
+def test_every_turn_is_a_step_even_on_unnamed_roads():
+    G = make_graph([("A", "B", 100, 0.0), ("B", "C", 100, 0.5), ("C", "D", 100, 0.0), ("D", "C", 100, 0.0)], GRID)
+    steps = build_steps(G, ["A", "B", "C", "D", "C"])
+    assert [s["turn"] for s in steps] == ["start", "right", "left", "uturn", "arrive"]
+    assert [s["bearing"] for s in steps] == [0, 90, 0, 180, 180]
+    assert [s["distance_m"] for s in steps] == [100, 100, 100, 100, 0]
+    assert steps[1]["risk"] == 0.5
+    assert (steps[1]["lat"], steps[1]["lon"]) == GRID["B"]
+
+
+def test_going_straight_is_a_step_only_when_the_name_changes():
+    positions = {n: (21.170 + i * 0.001, 72.83) for i, n in enumerate("ABCD")}
+    G = make_graph([("A", "B", 100, 0.0), ("B", "C", 100, 0.0), ("C", "D", 100, 0.0)], positions)
+    G["A"]["B"][0]["highway"] = "residential"  # another type of road, but still unnamed
+    G["C"]["D"][0]["name"] = "Ring Road"
+    steps = build_steps(G, list("ABCD"))
+    assert [(s["turn"], s["distance_m"]) for s in steps] == [("start", 200), ("straight", 100), ("arrive", 0)]
+    assert steps[1]["street"] == "Ring Road"
+
+
+def test_the_route_follows_curved_roads():
+    G = make_graph([("A", "C", 200, 0.0), ("C", "D", 100, 0.0)], GRID)
+    G["A"]["C"][0]["geometry"] = LineString([(72.830, 21.170), (72.830, 21.171), (72.831, 21.171)])
+    assert path_geometry(G, ["A", "C", "D"]) == [list(GRID[n]) for n in "ABCD"]
+    # The turn is judged from the end of the curve, not from where the road began
+    assert [s["turn"] for s in build_steps(G, ["A", "C", "D"])] == ["start", "left", "arrive"]
+
+
+def test_no_steps_when_already_there():
+    G = make_graph([("A", "B", 100, 0.0)], GRID)
+    assert build_steps(G, ["A"]) == []
+    assert path_geometry(G, ["A"]) == [list(GRID["A"])]

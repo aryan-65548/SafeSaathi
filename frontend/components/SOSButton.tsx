@@ -113,7 +113,7 @@ export default function SOSButton() {
       <button
         onClick={start}
         aria-label="SOS, get emergency help"
-        className="fixed bottom-5 right-5 z-40 size-16 rounded-full border-2 border-white bg-sos text-lg font-bold text-white hover:bg-[#a30d18]"
+        className="sos-button fixed bottom-5 right-5 z-40 size-16 rounded-full border-3 border-white bg-sos shadow-float text-lg font-bold text-white transition hover:bg-sos-dark"
       >
         SOS
       </button>
@@ -123,15 +123,15 @@ export default function SOSButton() {
         ref={dialog}
         onClose={close}
         aria-labelledby="sos-title"
-        className="m-auto max-h-dvh w-full max-w-lg overflow-y-auto bg-white p-5 text-ink backdrop:bg-ink/80 max-sm:h-dvh max-sm:max-w-none sm:max-h-[95dvh] sm:rounded-md sm:p-8"
+        className="m-auto max-h-dvh w-full max-w-lg overflow-y-auto bg-white p-5 text-ink backdrop:bg-ink/80 max-sm:h-dvh max-sm:max-w-none sm:max-h-[95dvh] sm:rounded-2xl sm:p-8"
       >
-        <h2 id="sos-title" className="text-3xl font-bold">Get help</h2>
-        <p className="mt-1">SafeSaathi can&apos;t call for you. Tap to call or send a message.</p>
+        <h2 id="sos-title" className="title">Get help</h2>
+        <p className="mt-2 text-muted">SafeSaathi can&apos;t call for you. Tap to call or send a message.</p>
 
         <a
           href="tel:112"
           onClick={() => setSiren(false)} // so you can be heard on the phone
-          className="mt-5 flex min-h-16 items-center justify-center rounded-md bg-sos px-4 text-2xl font-bold text-white hover:bg-[#a30d18]"
+          className="mt-5 btn flex min-h-16 justify-center rounded-xl bg-sos px-4 text-2xl font-bold text-white transition hover:bg-sos-dark"
         >
           Call 112
         </a>
@@ -179,7 +179,7 @@ export default function SOSButton() {
               <a
                 href={`tel:${number}`}
                 onClick={() => setSiren(false)}
-                className="block h-full rounded-md border border-field p-3 hover:bg-surface"
+                className="block h-full rounded-xl bg-surface p-3.5 transition-colors hover:bg-line"
               >
                 <span className="block text-2xl font-bold">{number}</span>
                 <span className="text-sm">{name}</span>

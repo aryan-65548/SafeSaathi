@@ -1,76 +1,319 @@
 @import "tailwindcss";
 
 /*
- * Colours. Marigold is the brand, ink does the work (text and buttons), and
- * red means emergency, so nothing else may use it.
+ * Colours. Mint is the brand and marks what is chosen, ink is for text and
+ * buttons, yellow to brown is risk on the maps, and red means emergency, so
+ * nothing else may use it.
  */
 @theme {
   --font-sans: var(--font-hind), system-ui, sans-serif;
 
-  --color-marigold: #ffc629;
-  --color-ink: #1d1b16;
-  --color-muted: #5f5c54;
-  --color-line: #d3d1cb;
-  --color-field: #8a877f;
-  --color-surface: #f4f4f2;
+  --color-mint: #9be8c8;
+  --color-ink: #14211d;
+  --color-ink-light: #2c4039;
+  --color-muted: #55635d;
+  --color-line: #dbe5e0;
+  --color-field: #7f8d87;
+  --color-surface: #f2f6f4;
   --color-sos: #c5121f;
+  --color-sos-dark: #a30d18;
   --color-safe: #1b7a47;
   --color-caution: #a85b00;
+
+  /* Only for what floats over a map or a page. Panels are flat. */
+  --shadow-float: 0 1px 2px rgb(20 33 29 / 0.12), 0 6px 20px rgb(20 33 29 / 0.14);
 }
 
 @layer base {
+  /* Clear of the menu, which stays at the top */
+  html {
+    @apply md:scroll-pt-20;
+  }
+
   button:not(:disabled),
   summary {
     cursor: pointer;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   :focus-visible {
     outline: 3px solid var(--color-ink);
     outline-offset: 2px;
   }
+
+  /* An arrow at the end that turns over, instead of the browser's triangle. Not for the map's own credits button. */
+  summary:not([class*="maplibregl"]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    list-style: none;
+  }
+  summary:not([class*="maplibregl"])::-webkit-details-marker {
+    display: none;
+  }
+  summary:not([class*="maplibregl"])::after {
+    content: "";
+    flex: none;
+    width: 0.55rem;
+    height: 0.55rem;
+    margin: -0.25rem 0.25rem 0 0;
+    border: solid var(--color-muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  details[open] > summary:not([class*="maplibregl"])::after {
+    margin-top: 0.25rem;
+    transform: rotate(225deg);
+  }
 }
 
 @layer components {
+  /* Type: one title for each page, a heading for each section */
+  .title {
+    @apply text-3xl font-bold leading-tight tracking-tight sm:text-4xl;
+  }
+  .lead {
+    @apply max-w-2xl text-lg leading-relaxed text-muted;
+  }
+  .heading {
+    @apply text-xl font-bold leading-snug;
+  }
+
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-5 py-2 text-base font-semibold;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-2 text-center text-base font-semibold leading-snug transition;
+  }
+  .btn:active:not(:disabled) {
+    @apply motion-safe:scale-[0.98];
   }
   .btn:disabled {
-    @apply cursor-not-allowed opacity-50;
+    @apply cursor-not-allowed bg-line text-muted;
   }
   .btn-primary {
     @apply bg-ink text-white;
   }
   .btn-primary:hover:not(:disabled) {
-    @apply bg-black;
+    @apply bg-ink-light;
+  }
+  .btn-mint {
+    @apply bg-mint text-ink;
+  }
+  .btn-mint:hover:not(:disabled) {
+    @apply bg-white;
   }
   .btn-plain {
-    @apply border border-field bg-white text-ink;
+    @apply bg-surface text-ink;
   }
   .btn-plain:hover:not(:disabled) {
-    @apply bg-surface;
+    @apply bg-line;
   }
   .link {
-    @apply font-semibold text-ink underline decoration-marigold decoration-2 underline-offset-4;
+    @apply font-semibold text-ink underline decoration-mint decoration-2 underline-offset-4 transition-colors;
   }
   .link:hover {
     @apply decoration-ink;
   }
+  /* For actions that repeat on every item of a list */
+  .link-quiet {
+    @apply inline-flex min-h-11 items-center font-medium text-muted underline decoration-transparent underline-offset-4 transition-colors hover:text-ink hover:decoration-ink;
+  }
+
   .label {
     @apply mb-1.5 block text-base font-semibold;
   }
+  .hint {
+    @apply -mt-1 mb-2 text-base text-muted;
+  }
   /* 16px text stops iPhones zooming in when a field is tapped */
   .field {
-    @apply block min-h-11 w-full rounded-md border border-field bg-white px-3 py-2 text-base text-ink placeholder:text-muted;
+    @apply block min-h-12 w-full rounded-xl border border-field bg-white px-3.5 py-2.5 text-base text-ink transition-colors placeholder:text-muted hover:border-ink;
   }
+  .field:focus {
+    @apply border-ink outline-3 outline-offset-0 outline-mint;
+  }
+  select.field {
+    @apply appearance-none bg-no-repeat pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2355635d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+    background-position: right 0.95rem center;
+  }
+
+  /* A few choices, each a label around a hidden radio button */
+  .choices {
+    @apply flex gap-1 rounded-xl bg-surface p-1;
+  }
+  .choices > label {
+    @apply flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-lg px-2 text-center font-medium text-muted transition-colors hover:text-ink;
+    @apply has-checked:bg-mint has-checked:font-semibold has-checked:text-ink;
+    @apply has-focus-visible:outline-3 has-focus-visible:outline-ink;
+  }
+
   .notice {
-    @apply border-l-4 bg-surface px-4 py-3 text-base;
+    @apply rounded-xl border-l-4 bg-surface px-4 py-3 text-base;
+  }
+
+  .panel {
+    @apply rounded-2xl bg-white p-5 sm:p-7;
+  }
+  /* For someone who can help: Vidhi or a helpline */
+  .panel-dark {
+    @apply bg-ink text-white;
+  }
+  .panel-dark :focus-visible {
+    outline-color: var(--color-mint);
+  }
+  /* Someone who can help: their initial, or an icon */
+  .avatar {
+    @apply grid size-14 shrink-0 place-items-center rounded-full bg-mint text-2xl font-bold text-ink;
+  }
+  .floating {
+    @apply rounded-xl bg-white shadow-float;
+  }
+
+  .skeleton {
+    @apply rounded-md bg-surface motion-safe:animate-pulse;
   }
 }
 
-.quiet-tiles img {
-  filter: grayscale(1) brightness(1.06) contrast(0.85);
+/* On phones the SOS button is the last thing in the bar at the bottom */
+@media (width < 48rem) {
+  body:has(.tab-bar) .sos-button {
+    right: max(0px, 10% - 2rem);
+    bottom: 0.75rem;
+  }
 }
 
-.leaflet-container {
-  font: inherit;
+/* More specific than MapLibre's own rule, which loads later */
+div.maplibregl-map {
+  font-family: inherit;
+}
+
+/* Large enough for a thumb, and shaped like the other floating parts */
+div.maplibregl-ctrl-group:not(:empty) {
+  overflow: hidden;
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-float);
+}
+div.maplibregl-ctrl-group button {
+  width: 44px;
+  height: 44px;
+}
+
+.maplibregl-popup {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.map-dot {
+  width: 20px;
+  height: 20px;
+  border: 5px solid var(--color-ink);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+/* Where the person is: larger than any place marker */
+.map-me {
+  width: 28px;
+  height: 28px;
+  border: 4px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--color-ink);
+}
+
+/* The drawing on the login and home pages */
+.city-dot {
+  width: 6rem;
+}
+.city-dot svg {
+  overflow: visible;
+  fill: #ff8a5c;
+  stroke: var(--color-ink);
+  stroke-width: 3;
+}
+.city-dot path {
+  fill: none;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+}
+.city-pulse {
+  fill: rgb(255 138 92 / 0.35);
+  stroke: none;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .city-pulse {
+    animation: city-pulse 2.6s ease-out infinite;
+  }
+}
+.city-paused .city-pulse {
+  animation-play-state: paused;
+}
+@keyframes city-pulse {
+  from { transform: scale(0.3); opacity: 1; }
+  to { transform: scale(2.4); opacity: 0; }
+}
+
+.saathi-pupil {
+  transition: transform 120ms ease-out;
+}
+.saathi-scales {
+  transition: transform 700ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.saathi-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .saathi-eye {
+    animation: saathi-blink 5.5s infinite;
+  }
+}
+@keyframes saathi-blink {
+  0%, 95%, 100% { transform: scaleY(1); }
+  97.5% { transform: scaleY(0.08); }
+}
+
+/* While something loads, the rings turn around the dot */
+@media (prefers-reduced-motion: no-preference) {
+  .logo-live path {
+    transform-origin: 32px 32px;
+    animation: logo-turn 1.6s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+  }
+}
+@keyframes logo-turn {
+  to { transform: rotate(1turn); }
+}
+
+/* Going to another page: the mark in the menu glides to its name */
+:root {
+  view-transition-name: none; /* only the mark moves, the page itself stays live */
+}
+::view-transition {
+  pointer-events: none; /* SOS has to work at every moment */
+  mix-blend-mode: multiply; /* keeps the words the mark passes over readable */
+}
+::view-transition-group(menu-mark) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+::view-transition-old(menu-mark) {
+  display: none; /* it is one plain shape, so there is nothing to fade */
+}
+::view-transition-new(menu-mark) {
+  height: 100%;
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(menu-mark) {
+    animation: none;
+  }
 }
