@@ -28,7 +28,8 @@ DANGER = re.compile(
 
 # The whole message, so "He hit me" is never mistaken for "hi"
 GREETING = re.compile(
-    r"\W*(?:hi+|hello|hey|namaste|good (?:morning|afternoon|evening))(?: there)?\W*",
+    r"\W*(?:hi+|hello|hey|namaste|good (?:morning|afternoon|evening))(?:[ ,]+(?:there|vidhi))?\W*"
+    r"|\W*(?:who are you|what(?: i|')s your name)\W*",
     re.IGNORECASE)
 THANKS = re.compile(r"\W*(?:ok(?:ay)?[ ,]*)?(?:thanks?(?: you)?(?: so much| a lot)?)\W*|\W*ok(?:ay)?\W*",
                     re.IGNORECASE)

@@ -26,7 +26,7 @@ def test_ordinary_questions_are_not_urgent(text):
 
 
 def test_small_talk_must_be_the_whole_message():
-    assert all(GREETING.fullmatch(t) for t in ("hi", "Hello!", "good evening"))
+    assert all(GREETING.fullmatch(t) for t in ("hi", "Hello!", "good evening", "Hi Vidhi", "who are you?", "What's your name?"))
     assert all(THANKS.fullmatch(t) for t in ("ok", "Thank you so much", "okay thanks"))
     for text in ("He hit me", "hi, my boss touched me", "ok but he hit me", "they looked at me", "thanks but what about the FIR?"):
         assert not GREETING.fullmatch(text) and not THANKS.fullmatch(text)
