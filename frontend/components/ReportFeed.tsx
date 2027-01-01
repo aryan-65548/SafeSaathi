@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/app/context/AuthContext";
+import ReportsLoading from "@/components/ReportsLoading";
 import { refusalReason } from "@/lib/errors";
 import { categoryName, incidentTime, readableText } from "@/lib/format";
 import { CATEGORIES, REPORTING_API, type Report } from "@/lib/reports";
@@ -48,32 +49,30 @@ function FeedItem({ report, onChange }: { report: Report; onChange: (report: Rep
     <button
       onClick={() => vote(type)}
       aria-pressed={mine}
-      className={`min-h-11 rounded-md border px-3 font-medium ${
-        mine ? "border-ink bg-marigold" : "border-field hover:bg-surface"
-      }`}
+      className={`btn justify-between px-4 font-medium max-sm:flex-1 ${mine ? "bg-mint" : "btn-plain"}`}
     >
       {name} <span className={mine ? "" : "text-muted"}>{count}</span>
     </button>
   );
 
   return (
-    <li className="py-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6">
-        <h3 className="text-lg font-semibold">{categoryName(report.category)}</h3>
-        <p className="text-muted">{incidentTime(report.occurred_at)}</p>
+    <li className="grid gap-x-8 gap-y-3 py-6 sm:grid-cols-[minmax(0,1fr)_10rem] lg:grid-cols-[11rem_minmax(0,1fr)_10rem]">
+      <div className="max-lg:sm:col-span-2">
+        <h3 className="text-lg font-semibold leading-snug">{categoryName(report.category)}</h3>
+        <p className="text-sm text-muted">{incidentTime(report.occurred_at)}</p>
       </div>
-      <p className="mt-1 whitespace-pre-line break-words">{readableText(report.redacted_text)}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <span className="flex gap-2">
-          {voteButton("upvote", "Seems right", report.upvotes, report.my_vote === 1)}
-          {voteButton("downvote", "Doubtful", report.downvotes, report.my_vote === -1)}
-        </span>
-        <Link href={`/map?lat=${report.lat}&lon=${report.lon}`} className="link">See on map</Link>
-        <button onClick={download} disabled={downloading} className="link">
+      <p className="max-w-prose whitespace-pre-line break-words leading-relaxed">{readableText(report.redacted_text)}</p>
+      <div className="flex gap-2 sm:row-span-2 sm:flex-col">
+        {voteButton("upvote", "Seems right", report.upvotes, report.my_vote === 1)}
+        {voteButton("downvote", "Doubtful", report.downvotes, report.my_vote === -1)}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5 lg:col-start-2">
+        <Link href={`/map?lat=${report.lat}&lon=${report.lon}`} className="link-quiet">See on map</Link>
+        <button onClick={download} disabled={downloading} className="link-quiet">
           {downloading ? "Downloading…" : "Download PDF"}
         </button>
       </div>
-      <p aria-live="polite" className={problem ? "mt-2 font-medium" : ""}>{problem}</p>
+      <p aria-live="polite" className={problem ? "font-medium sm:col-span-2 lg:col-start-2" : "sr-only"}>{problem}</p>
     </li>
   );
 }
@@ -122,11 +121,11 @@ export default function ReportFeed({ refresh }: { refresh: number }) {
   );
 
   return (
-    <section>
-      <h2 id="reports" className="scroll-mt-4 text-2xl font-bold">What people have reported</h2>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    <section className="panel">
+      <div className="grid gap-4 border-b border-line pb-6 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_15rem_15rem] lg:items-end">
+        <h2 id="reports" className="heading scroll-mt-6 sm:max-lg:col-span-2 lg:pb-2">What people have reported</h2>
         <div>
-          <label htmlFor="filter" className="label">Show</label>
+          <label htmlFor="filter" className="label">Type of incident</label>
           <select
             id="filter"
             className="field"
@@ -153,12 +152,12 @@ export default function ReportFeed({ refresh }: { refresh: number }) {
           <button className="link" onClick={() => { setFailed(false); load(); }}>Try again</button>
         </p>
       )}
-      {!matches && !failed && <p className="mt-6 text-muted">Loading reports…</p>}
+      {!matches && !failed && <div className="mt-3"><ReportsLoading count={6} /></div>}
       {matches && matches.length === 0 && (
         <p className="mt-6 text-muted">{wanted ? "No loaded reports match your search." : "No reports of this kind yet."}</p>
       )}
       {matches && matches.length > 0 && (
-        <ul className="mt-5 divide-y divide-line border-y border-line">
+        <ul className="-mb-5 divide-y divide-line">
           {matches.map((report) => (
             <FeedItem
               key={report.id}
