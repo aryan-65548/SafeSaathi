@@ -378,19 +378,6 @@ TEST_DATABASE_URL=postgresql://user:password@localhost:5432/dbname TEST_REDIS_UR
 ```
 
 Without those two variables, the tests that need a database are skipped and the route search tests still run.
-
----
-
-## Roadmap
-
-- [ ] Push routing-engine's graph loader beyond a single hardcoded city
-- [ ] Move `incident_worker.py` from a manual script to a supervised background process
-- [x] Add automated tests around the live risk-update pipeline
-- [x] Measure risk by distance and benchmark the route search
-- [ ] Replace synthetic incidents with real signals (street lighting, open shops, public crime data)
-- [ ] Walking routes (the current road network is for driving)
-- [ ] NGO-facing dashboard for aggregated incident trends
-
 ---
 
 ## Contributing
