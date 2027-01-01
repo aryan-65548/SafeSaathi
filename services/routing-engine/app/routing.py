@@ -16,6 +16,7 @@ RISK_WEIGHTS = [0, 0.25, 0.5, 1, 2, 4, 8, 16, 50, 300]
 
 BALANCED_MAX_RATIO = 1.4  # longest a route may be, relative to the fastest
 SAFEST_MAX_RATIO = 2.0
+HEADING_M = 15  # looking this far along a road ignores small kinks at junctions
 MIN_RISK_SAVING = 0.05  # smaller differences aren't worth showing as another route
 
 
@@ -52,49 +53,100 @@ def path_stats(G, path, bucket="day"):
     return total_length, total_risk, total_time_s
 
 
+def edge_points(G, u, v):
+    """The road from u to v as (lat, lon) points, following its curves."""
+    geometry = edge_best(G, u, v).get("geometry")
+    if geometry is not None:
+        return [(lat, lon) for lon, lat in geometry.coords]
+    return [(G.nodes[n]["y"], G.nodes[n]["x"]) for n in (u, v)]
+
+
+def metres_from(lat, lon, to_lat, to_lon):
+    """(north, east) in metres between two points. Ignores the earth's curve, which is fine within a city."""
+    return (to_lat - lat) * 111_320, (to_lon - lon) * 111_320 * np.cos(np.radians(lat))
+
+
+def heading(points):
+    """Compass direction from the first point to one about HEADING_M further on."""
+    lat, lon = points[0]
+    for next_lat, next_lon in points[1:]:
+        north, east = metres_from(lat, lon, next_lat, next_lon)
+        if np.hypot(north, east) >= HEADING_M:
+            break
+    return float(np.degrees(np.arctan2(east, north)) % 360)
+
+
+def turn_between(before, after):
+    angle = (after - before + 180) % 360 - 180
+    if abs(angle) < 45:
+        return "straight"
+    if abs(angle) > 150:
+        return "uturn"
+    return "right" if angle > 0 else "left"
+
+
 def build_steps(G, path, bucket="day"):
+    """
+    One step per turn or change of street name, then the arrival. Most of
+    Surat's roads have no name, so names alone would hide nearly every turn.
+    `path_index` is where the step begins in path_geometry(G, path).
+    """
     steps = []
-    i = 0
-    while i < len(path) - 1:
-        d = edge_best(G, path[i], path[i + 1])
-        street = d.get("name", d.get("highway", "unnamed road"))
+    path_index = 0
+    arriving = None  # heading at the end of the previous road
+    previous_name = None
+    for u, v in zip(path, path[1:]):
+        d = edge_best(G, u, v)
+        name = d.get("name")
+        street = name or d.get("highway", "unnamed road")
         if isinstance(street, list):
             street = street[0]
-        risk = d.get("risk_by_bucket", {}).get(bucket, 0.0)
-        seg_length = d.get("length", 0.0)
+        if isinstance(name, list):
+            name = name[0]
+        points = edge_points(G, u, v)
+        leaving = heading(points)
+        turn = "start" if arriving is None else turn_between(arriving, leaving)
 
-        j = i + 1
-        while j < len(path) - 1:
-            nd = edge_best(G, path[j], path[j + 1])
-            ns = nd.get("name", nd.get("highway", "unnamed road"))
-            if isinstance(ns, list):
-                ns = ns[0]
-            if ns != street:
-                break
-            seg_length += nd.get("length", 0.0)
-            risk = max(risk, nd.get("risk_by_bucket", {}).get(bucket, 0.0))
-            j += 1
+        if turn != "straight" or name != previous_name:
+            steps.append({
+                "street": street, "turn": turn, "bearing": round(leaving) % 360,
+                "distance_m": 0.0, "duration_s": 0.0, "risk": 0.0, "path_index": path_index,
+                "lat": G.nodes[u]["y"], "lon": G.nodes[u]["x"],
+            })
+        length = d.get("length", 0.0)
+        steps[-1]["distance_m"] += length
+        steps[-1]["duration_s"] += length / 1000 / get_speed(d.get("highway", "")) * 3600
+        steps[-1]["risk"] = max(steps[-1]["risk"], d.get("risk_by_bucket", {}).get(bucket, 0.0))
+        arriving = (heading(points[::-1]) + 180) % 360
+        previous_name = name
+        path_index += len(points) - 1
 
+    if steps:
         steps.append({
-            "street": street,
-            "distance_m": round(seg_length),
-            "risk": round(risk, 3),
-            "risk_label": (
-                " High risk" if risk > 0.7
-                else " Moderate risk" if risk > 0.4
-                else " Low risk" if risk > 0.15
-                else " Safe"
-            ),
-            "lat": G.nodes[path[i]]["y"],
-            "lon": G.nodes[path[i]]["x"],
+            "street": steps[-1]["street"], "turn": "arrive", "bearing": round(arriving) % 360,
+            "distance_m": 0.0, "duration_s": 0.0, "risk": 0.0, "path_index": path_index,
+            "lat": G.nodes[path[-1]]["y"], "lon": G.nodes[path[-1]]["x"],
         })
-        i = j
-
+    for step in steps:
+        risk = step["risk"]
+        step["distance_m"] = round(step["distance_m"])
+        step["duration_s"] = round(step["duration_s"], 1)
+        step["risk"] = round(risk, 3)
+        step["risk_label"] = (
+            " High risk" if risk > 0.7
+            else " Moderate risk" if risk > 0.4
+            else " Low risk" if risk > 0.15
+            else " Safe"
+        )
     return steps
 
 
 def path_geometry(G, path):
-    return [[float(G.nodes[n]["y"]), float(G.nodes[n]["x"])] for n in path]
+    points = [(G.nodes[path[0]]["y"], G.nodes[path[0]]["x"])]
+    for u, v in zip(path, path[1:]):
+        points.extend(edge_points(G, u, v)[1:])
+    # To about 10 cm: navigation sends the path back with every update
+    return [[round(float(lat), 6), round(float(lon), 6)] for lat, lon in points]
 
 
 class RouteSearch:
