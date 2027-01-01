@@ -1,4 +1,5 @@
 import asyncio
+import math
 import time
 from contextlib import asynccontextmanager
 
@@ -19,18 +20,29 @@ from app.config import settings
 from app.graph_loader import load_surat_graph
 from app.heatmap import get_heatmap_geojson
 from app.live_risk import UPDATES_CHANNEL, follow_risk_updates
+from app.progress import route_progress
 from app.reporter import reporter_fields
 from app.risk_lookup import RiskIndex, load_risk_lookup
 from app.routing import (
     RouteSearch,
     build_steps,
     choose_routes,
+    metres_from,
     path_geometry,
     safety_percent,
 )
-from app.schemas import IncidentReport, RouteRequest, RouteResponse, RouteVariant
+from app.schemas import (
+    IncidentReport,
+    ProgressRequest,
+    ProgressResponse,
+    RouteRequest,
+    RouteResponse,
+    RouteVariant,
+)
 from app.time_buckets import TIME_BUCKETS, current_bucket
 from app.token_verify import get_current_user
+
+MAX_SNAP_M = 2000  # country junctions are far apart, but further than this is another town
 
 graph_state = {}
 engine = create_engine(settings.database_url)
@@ -91,6 +103,14 @@ def get_me(user: dict = Depends(get_current_user)):
     return {"user_id": user["user_id"], "role": user["role"]}
 
 
+def nearest_junction(lat, lon, which):
+    node = graph_state["search"].nearest_node(lat, lon)
+    at = graph_state["G"].nodes[node]
+    if math.hypot(*metres_from(lat, lon, at["y"], at["x"])) > MAX_SNAP_M:
+        raise HTTPException(422, f"Your {which} is outside the area we cover. SafeSaathi only has roads in and around Surat.")
+    return node
+
+
 @app.post("/route", response_model=RouteResponse)
 def get_route(req: RouteRequest):
     G = graph_state["G"]
@@ -99,8 +119,8 @@ def get_route(req: RouteRequest):
     if bucket not in TIME_BUCKETS:
         raise HTTPException(400, f"time_bucket must be one of {TIME_BUCKETS}")
 
-    orig_node = search.nearest_node(req.origin_lat, req.origin_lon)
-    dest_node = search.nearest_node(req.dest_lat, req.dest_lon)
+    orig_node = nearest_junction(req.origin_lat, req.origin_lon, "start")
+    dest_node = nearest_junction(req.dest_lat, req.dest_lon, "destination")
 
     candidates = search.find_routes(orig_node, dest_node, bucket)
     if not candidates:
@@ -121,6 +141,16 @@ def get_route(req: RouteRequest):
     ]
 
     return RouteResponse(variants=variants)
+
+
+@app.post("/route/progress", response_model=ProgressResponse)
+def get_progress(req: ProgressRequest):
+    """
+    Where someone is along a route from POST /route. Public, like /route, so a
+    position never has to arrive with an identity. A POST, so it stays out of
+    the access log.
+    """
+    return route_progress(req.path, req.steps, req.fixes, req.along_m)
 
 
 @app.get("/heatmap")
