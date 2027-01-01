@@ -39,7 +39,7 @@ It's a safety-first platform built around **independent services**, each doing o
 | **Risk-aware routing** | Returns up to 3 routes — *Shortest*, *In between*, *Safest* — from a live risk-scored road graph, and only shows the ones that genuinely differ |
 | **Incident reporting** | Citizens report what happened, where and when. Phone numbers, emails, plates and common name/address phrases are redacted, and others only see a rough place and hour. One vote per person |
 | **Trust scoring** | One person can't fake a danger zone: reports count more when independent people confirm them, and less when they are repeated, disputed or from brand-new accounts |
-| **Legal aid assistant** | Finds the Indian laws that fit a situation, explains them in plain words and shows the exact wording. Urgent messages get helpline numbers first |
+| **Vidhi, the legal assistant** | Named after the word for "law" in Hindi and Gujarati. Finds the Indian laws that fit a situation, explains them in plain words and shows the exact wording. Urgent messages get helpline numbers first |
 | **Live risk heatmap** | City-wide danger zones scored on an H3 hexagon grid, pushed to the frontend in real time over WebSockets |
 | **SOS** | One tap to call 112 or open a WhatsApp message to your guardian with your location. It doesn't contact anyone automatically |
 | **Auth** | JWT auth with rotating refresh tokens, password reset by emailed OTP, account lockout, and rate limiting on auth endpoints |
@@ -67,7 +67,7 @@ Every person, report and incident shown is made up.
 ```mermaid
 flowchart TB
     subgraph Client["Client"]
-        FE["Next.js Frontend<br/>(Leaflet maps, live heatmap, route UI)"]
+        FE["Next.js Frontend<br/>(MapLibre maps, live heatmap, route UI)"]
     end
 
     subgraph Services["Microservices (FastAPI)"]
@@ -226,9 +226,18 @@ sequenceDiagram
     FE-->>U: shows them on the map
 ```
 
+### Following a route
+
+The browser owns the GPS: it asks for permission, only once you find routes from "My location" or tap "Get started", and shows your position. The server can't reach a device's GPS, so the browser posts its last few readings to `/route/progress` with the route and the progress confirmed so far. The routing engine matches them to the route and answers with the next turn and what is left.
+
+- **One bad reading changes nothing.** Passing a turn, leaving the route and arriving all need two readings that agree. Readings over 30 seconds old or less accurate than 60 m are ignored.
+- **Positions aren't kept.** They are never stored or logged, and are sent without the login token.
+- **It works without GPS.** You can step through the same directions by hand.
+- **What it doesn't do:** live traffic, voice guidance or automatic rerouting. If you leave the route, a button finds a new one from where you are. Browsers only share a location with `https` pages or `localhost`.
+
 ---
 
-## How the legal assistant avoids making things up
+## How Vidhi, the legal assistant, avoids making things up
 
 - **The laws are quotes.** The 26 sections in `app/laws.py` were checked against the published Acts, and use the 2023 criminal codes with the old IPC numbers alongside.
 - **Urgent messages skip the AI.** Fixed rules spot danger and self-harm, and answer at once with 112, 181 or 14416.
@@ -250,7 +259,7 @@ One of the 12 was fixed after this test exposed a parsing bug. It is a small set
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 16, React 19, Tailwind CSS, Leaflet / react-leaflet, H3 risk map |
+| Frontend | Next.js 16, React 19, Tailwind CSS, MapLibre GL with OpenFreeMap vector tiles, H3 risk map |
 | Backend services | FastAPI (Python), SQLAlchemy, Alembic migrations |
 | Routing / graph | SciPy sparse-graph Dijkstra, `osmnx`, real OSM graph (`surat_drive.graphml`) |
 | Spatial indexing | Uber H3 hexagonal grid (resolutions 7 & 8) |
@@ -292,6 +301,7 @@ SafeSaathi/
 | api-gateway | `GET /auth/me`, `PUT /auth/profile` | Profile and guardian details |
 | api-gateway | `POST /auth/forgot-password`, `/auth/reset-password` | Password recovery with hashed, attempt-limited codes |
 | routing-engine | `POST /route` | Get one to three routes: Fastest, Balanced, Safest |
+| routing-engine | `POST /route/progress` | Next turn and distance left on a chosen route, from the browser's GPS. Stores nothing |
 | routing-engine | `GET /heatmap` | H3-hexagon risk GeoJSON for a bounding box |
 | routing-engine | `WS /ws/heatmap` | Live-push risk updates |
 | routing-engine | `POST /incidents/report` | Queue an incident for risk rescoring (login required) |
