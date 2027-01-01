@@ -4,10 +4,27 @@ import { useAuth } from "@/app/context/AuthContext";
 
 export const ROUTING_API = process.env.NEXT_PUBLIC_ROUTING_API || "http://localhost:8001";
 
+/** Of latitude. A degree of longitude is shorter the further you are from the equator. */
+export const METRES_PER_DEGREE = 111_320;
+
 export type TimeOfDay = "day" | "evening" | "night";
 
 export interface Place {
   name: string;
+  lat: number;
+  lon: number;
+}
+
+/** A turn, a change of street name, or the start or end of the route. */
+export interface RouteStep {
+  street: string;
+  turn: "start" | "straight" | "left" | "right" | "uturn" | "arrive";
+  bearing: number;
+  distance_m: number;
+  duration_s: number;
+  /** Where the step begins in the route's `path`. */
+  path_index: number;
+  risk: number;
   lat: number;
   lon: number;
 }
@@ -18,18 +35,26 @@ export interface Route {
   eta_minutes: number;
   risk_score: number;
   path: [number, number][];
-  steps: { street: string; distance_m: number; risk: number }[];
+  steps: RouteStep[];
 }
 
 interface Geometry {
+  type: "Polygon";
   coordinates: [number, number][][];
+}
+
+/** Between two [latitude, longitude] points. Accurate enough within a city. */
+export function metresBetween([lat, lon]: [number, number], [toLat, toLon]: [number, number]) {
+  const north = (toLat - lat) * METRES_PER_DEGREE;
+  const east = (toLon - lon) * METRES_PER_DEGREE * Math.cos((lat * Math.PI) / 180);
+  return Math.hypot(north, east);
 }
 
 /** One hexagon of the city. Risk goes from 0 to 1, where 1 is the riskiest area in Surat. */
 export interface RiskCell {
   id: string;
   risk: number;
-  outline: [number, number][];
+  geometry: Geometry;
 }
 
 interface HeatmapUpdate {
@@ -47,10 +72,6 @@ export function currentTimeOfDay(): TimeOfDay {
   return hour >= 18 && hour < 22 ? "evening" : "night";
 }
 
-function toCell(id: string, risk: number, geometry: Geometry): RiskCell {
-  return { id, risk, outline: geometry.coordinates[0].map(([lon, lat]) => [lat, lon]) };
-}
-
 /** Risk for each area of Surat, kept up to date as new reports come in. */
 export function useRiskCells(time: TimeOfDay) {
   const { apiFetch } = useAuth();
@@ -63,7 +84,7 @@ export function useRiskCells(time: TimeOfDay) {
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`Status ${res.status}`))))
       .then((data: { features: { geometry: Geometry; properties: { h3_index: string; risk_score: number } }[] }) => {
         if (!current) return;
-        const cells = data.features.map((f) => toCell(f.properties.h3_index, f.properties.risk_score, f.geometry));
+        const cells = data.features.map(({ properties, geometry }) => ({ id: properties.h3_index, risk: properties.risk_score, geometry }));
         setLoaded({ time, cells });
         setFailed(false);
       })
@@ -79,7 +100,7 @@ export function useRiskCells(time: TimeOfDay) {
         if (!shown) return shown;
         const changed = update.cells.flatMap((cell) => {
           const score = cell.scores[shown.time];
-          return score ? [toCell(cell.h3_index, score.heatmap_score, cell.geometry)] : [];
+          return score ? [{ id: cell.h3_index, risk: score.heatmap_score, geometry: cell.geometry }] : [];
         });
         const ids = new Set(changed.map((cell) => cell.id));
         return { ...shown, cells: [...shown.cells.filter((cell) => !ids.has(cell.id)), ...changed] };
